@@ -9,7 +9,7 @@
     "author": "MT Software, Odoo Community Association (OCA)",
     "maintainers": ["mt-software-de"],
     "license": "AGPL-3",
-    "external_dependencies": {"python": ["4.2.4<=fints<5"]},
+    "external_dependencies": {"python": ["fints>=4.2.4,<5"]},
     "depends": [
         "account_statement_import_online",
         "account_statement_import_camt",
