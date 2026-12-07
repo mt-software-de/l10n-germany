@@ -35,7 +35,7 @@
                     <field
                         name="fints_blz"
                         required="service == 'fints'"
-                        readonly="fints_state != 'disconnected'"
+                        readonly="fints_state != 'disconnected' or api_base == ''"
                     />
                     <field
                         name="api_base"
@@ -47,17 +47,18 @@
                         name="username"
                         string="Login"
                         required="service == 'fints'"
-                        readonly="fints_state != 'disconnected'"
+                        readonly="fints_state != 'disconnected' or api_base == ''"
                     />
                     <field
                         name="fints_customer_id"
-                        readonly="fints_state != 'disconnected'"
+                        readonly="fints_state != 'disconnected' or api_base == ''"
                     />
                     <field
                         name="password"
                         string="PIN"
                         password="True"
                         required="service == 'fints'"
+                        readonly="api_base == ''"
                     />
                     <field name="fints_product_id" required="service == 'fints'" />
                     <field name="fints_tan_mechanism" />
