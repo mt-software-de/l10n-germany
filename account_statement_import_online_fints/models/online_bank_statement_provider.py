@@ -1,4 +1,5 @@
 # Copyright 2026 Michael Tietz (MT Software) <mtietz@mt-software.de>
+# Copyright 2026 Matthias Kuntze-Fechner (MT Software) <mkf@mt-software.de>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from base64 import b64decode, b64encode
@@ -20,9 +21,6 @@ from .fints_client import FinTS3PinTanClient
 class OnlineBankStatementProvider(models.Model):
     _inherit = "online.bank.statement.provider"
 
-    # The PIN gives access to the bank account. Only for administrators,
-    # accessed with sudo.
-    password = fields.Char(groups="base.group_system")
     fints_blz = fields.Char(string="Bank Code (BLZ)")
     fints_customer_id = fields.Char(
         string="Customer ID",
@@ -76,6 +74,17 @@ class OnlineBankStatementProvider(models.Model):
     # Types of the commands the bank only accepts with a TAN segment, whatever
     # its parameters announce, comma separated
     fints_tan_segment_types = fields.Char(readonly=True, copy=False)
+
+    @api.onchange("api_base")
+    def _onchange_api_base(self):
+        self.update(
+            {
+                "username": False,
+                "password": False,
+                "fints_blz": False,
+                "fints_customer_id": False,
+            }
+        )
 
     @api.model
     def _get_available_services(self):
@@ -330,19 +339,10 @@ class OnlineBankStatementProvider(models.Model):
         except FinTSSCARequiredError:
             # Some banks ask for the confirmation of the access by rejecting
             # a command instead of asking for a TAN
-            response = None
-            sca_required = True
-        else:
-            sca_required = False
-        self._fints_store_client(client)
-        if sca_required:
-            self._fints_tan_required()
-            raise UserError(
-                self.env._(
-                    "The bank asks to confirm the access of provider %s again.",
-                    self.name,
-                )
-            )
+            self._fints_raise_tan_required()
+        finally:
+            self._fints_store_client(client)
+
         if isinstance(response, NeedTANResponse):
             if response.decoupled and self.fints_confirmation_timeout:
                 # Missed the confirmation of this pull, the next one asks again
@@ -353,13 +353,8 @@ class OnlineBankStatementProvider(models.Model):
                         self.name,
                     )
                 )
-            self._fints_tan_required()
-            raise UserError(
-                self.env._(
-                    "The bank asks to confirm the access of provider %s again.",
-                    self.name,
-                )
-            )
+            self._fints_raise_tan_required()
+            
         if self._fints_supports_mt940(client):
             lines = [self._fints_prepare_mt940_line(t.data) for t in response]
             balance_end = self._fints_mt940_balance_end(response)
@@ -368,6 +363,16 @@ class OnlineBankStatementProvider(models.Model):
             lines = self._fints_parse_camt(booked_streams)
             balance_end = self._fints_camt_balance_end(booked_streams)
         return lines, self._fints_statement_balances(lines, balance_end)
+    
+    def _fints_raise_tan_required(self):
+        self.ensure_one()
+        self._fints_tan_required()
+        raise UserError(
+            self.env._(
+                "The bank asks to confirm the access of provider %s again.",
+                self.name,
+            )
+        )
 
     @api.model
     def _fints_statement_balances(self, lines, balance_end):

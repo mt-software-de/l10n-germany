@@ -235,6 +235,34 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             [(IBAN, datetime(2026, 10, 2).date(), datetime(2026, 10, 2).date())],
         )
 
+    def test_pull_wizard_connect_button_hidden_by_default(self):
+        wizard = self.env["online.bank.statement.pull.wizard"].with_context(
+            active_model="online.bank.statement.provider",
+            active_id=self.provider.id,
+        ).create(
+            {
+                "date_since": datetime(2026, 10, 1, 8),
+                "date_until": datetime(2026, 10, 2, 8),
+            }
+        )
+        self.assertFalse(wizard.show_fints_connect)
+
+    def test_pull_wizard_connect_button(self):
+        wizard = self.env["online.bank.statement.pull.wizard"].with_context(
+            active_model="online.bank.statement.provider",
+            active_id=self.provider.id,
+            fints_show_connect=True,
+        ).create(
+            {
+                "date_since": datetime(2026, 10, 1, 8),
+                "date_until": datetime(2026, 10, 2, 8),
+            }
+        )
+        self.assertTrue(wizard.show_fints_connect)
+        action = wizard.action_fints_connect()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(self.provider.fints_state, "connected")
+
     def test_connect_confirm_transactions_access(self):
         """Some banks only ask for the confirmation when fetching the
         transactions, the connection asks for it"""
@@ -262,6 +290,13 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self.assertTrue(self.journal.generate_unique_import_id)
         with self.assertRaisesRegex(ValidationError, "must stay enabled"):
             self.journal.generate_unique_import_id = False
+
+    def test_onchange_api_base_clears_fints_credentials(self):
+        self.provider.fints_customer_id = "customer"
+        self.provider.api_base = "https://new-fints.example.com/"
+        self.provider._onchange_api_base()
+        for field in ("username", "password", "fints_blz", "fints_customer_id"):
+            self.assertFalse(self.provider[field])
 
     def test_connect_one_step_mechanism(self):
         """python-fints keeps the one step method if the bank allows it"""
@@ -436,6 +471,33 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self.bank.sca_required = True
         self._pull(scheduled=True)
         self.assertEqual(self.provider.fints_state, "tan_required")
+        self.assertFalse(self._statement_lines())
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_pull_sca_required_manual(self):
+        self.provider.action_fints_connect()
+        self.bank.sca_required = True
+        wizard = self.env["online.bank.statement.pull.wizard"].with_context(
+            active_model="online.bank.statement.provider",
+            active_id=self.provider.id,
+        ).create(
+            {
+                "date_since": datetime(2026, 10, 1, 8),
+                "date_until": datetime(2026, 10, 2, 8),
+            }
+        )
+        action = wizard.action_pull()
+        self.assertEqual(self.provider.fints_state, "tan_required")
+        self.assertEqual(action["type"], "ir.actions.client")
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(action["params"]["type"], "warning")
+        self.assertIn(self.provider.name, action["params"]["message"])
+        self.assertIn("confirm the access", action["params"]["message"])
+        action = action["params"]["next"]
+        self.assertEqual(action["res_model"], "online.bank.statement.pull.wizard")
+        self.assertEqual(action["res_id"], wizard.id)
+        self.assertTrue(action["context"]["fints_show_connect"])
+        self.assertTrue(wizard.with_context(action["context"]).show_fints_connect)
         self.assertFalse(self._statement_lines())
 
     def test_end_bootstrap_mode(self):
