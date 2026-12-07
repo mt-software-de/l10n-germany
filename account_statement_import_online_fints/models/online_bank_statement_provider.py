@@ -338,21 +338,10 @@ class OnlineBankStatementProvider(models.Model):
         except FinTSSCARequiredError:
             # Some banks ask for the confirmation of the access by rejecting
             # a command instead of asking for a TAN
-            response = None
-            sca_required = True
-        else:
-            sca_required = False
-        self._fints_store_client(client)
-        if sca_required:
-            self._fints_tan_required()
-            if not self.env.context.get("scheduled"):
-                return
-            raise UserError(
-                self.env._(
-                    "The bank asks to confirm the access of provider %s again.",
-                    self.name,
-                )
-            )
+            self._fints_raise_tan_required()
+        finally:
+            self._fints_store_client(client)
+
         if isinstance(response, NeedTANResponse):
             if response.decoupled and self.fints_confirmation_timeout:
                 # Missed the confirmation of this pull, the next one asks again
@@ -363,13 +352,8 @@ class OnlineBankStatementProvider(models.Model):
                         self.name,
                     )
                 )
-            self._fints_tan_required()
-            raise UserError(
-                self.env._(
-                    "The bank asks to confirm the access of provider %s again.",
-                    self.name,
-                )
-            )
+            self._fints_raise_tan_required()
+            
         if self._fints_supports_mt940(client):
             lines = [self._fints_prepare_mt940_line(t.data) for t in response]
             balance_end = self._fints_mt940_balance_end(response)
@@ -378,6 +362,16 @@ class OnlineBankStatementProvider(models.Model):
             lines = self._fints_parse_camt(booked_streams)
             balance_end = self._fints_camt_balance_end(booked_streams)
         return lines, self._fints_statement_balances(lines, balance_end)
+    
+    def _fints_raise_tan_required(self):
+        self.ensure_one()
+        self._fints_tan_required()
+        raise UserError(
+            self.env._(
+                "The bank asks to confirm the access of provider %s again.",
+                self.name,
+            )
+        )
 
     @api.model
     def _fints_statement_balances(self, lines, balance_end):

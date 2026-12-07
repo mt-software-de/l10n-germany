@@ -13,12 +13,21 @@
             ref="account_statement_import_online.online_bank_statement_pull_wizard_form"
         />
         <field name="arch" type="xml">
+            <xpath expr="//form/group[@name='main']" position="inside">
+                <field name="show_fints_connect" invisible="1" />
+            </xpath>
+            <xpath
+                expr="//form/footer/button[@name='action_pull']"
+                position="attributes"
+            >
+                <attribute name="readonly">show_fints_connect</attribute>
+            </xpath>
             <xpath expr="//form/footer/button[@name='action_pull']" position="after">
                 <button
                     name="action_fints_connect"
                     string="Connect"
                     type="object"
-                    invisible="not tan_required"
+                    invisible="not show_fints_connect"
                 />
             </xpath>
         </field>

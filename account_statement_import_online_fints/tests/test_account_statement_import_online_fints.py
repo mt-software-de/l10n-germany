@@ -488,6 +488,12 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         )
         action = wizard.action_pull()
         self.assertEqual(self.provider.fints_state, "tan_required")
+        self.assertEqual(action["type"], "ir.actions.client")
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(action["params"]["type"], "warning")
+        self.assertIn(self.provider.name, action["params"]["message"])
+        self.assertIn("confirm the access", action["params"]["message"])
+        action = action["params"]["next"]
         self.assertEqual(action["res_model"], "online.bank.statement.pull.wizard")
         self.assertEqual(action["res_id"], wizard.id)
         self.assertTrue(action["context"]["fints_show_connect"])
