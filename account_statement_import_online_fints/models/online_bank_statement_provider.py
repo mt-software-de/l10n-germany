@@ -345,6 +345,8 @@ class OnlineBankStatementProvider(models.Model):
         self._fints_store_client(client)
         if sca_required:
             self._fints_tan_required()
+            if not self.env.context.get("scheduled"):
+                return 
             raise UserError(
                 self.env._(
                     "The bank asks to confirm the access of provider %s again.",

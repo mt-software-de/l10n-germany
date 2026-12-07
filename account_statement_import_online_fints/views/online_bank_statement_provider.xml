@@ -10,6 +10,14 @@
             ref="account_statement_import_online.online_bank_statement_provider_form"
         />
         <field name="arch" type="xml">
+            <xpath
+                expr="//header/button[@name='%(action_online_bank_statements_pull_wizard)d']"
+                position="attributes"
+            >
+                <attribute name="context">
+                    {'fints_show_connect': service == 'fints' and fints_state == 'tan_required'}
+                </attribute>
+            </xpath>
             <xpath expr="//header" position="inside">
                 <button
                     name="action_fints_connect"

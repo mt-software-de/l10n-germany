@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Copyright 2026 Matthias Kuntze-Fechner (MT Software) <mkf@mt-software.de>
+     License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <record
+        id="online_bank_statement_pull_wizard_form_fints"
+        model="ir.ui.view"
+    >
+        <field name="name">online.bank.statement.pull.wizard.form.fints</field>
+        <field name="model">online.bank.statement.pull.wizard</field>
+        <field
+            name="inherit_id"
+            ref="account_statement_import_online.online_bank_statement_pull_wizard_form"
+        />
+        <field name="arch" type="xml">
+            <xpath expr="//form/group[@name='main']" position="inside">
+                <field name="show_fints_connect" invisible="1" />
+            </xpath>
+            <xpath expr="//form/footer/button[@name='action_pull']" position="after">
+                <button
+                    name="action_fints_connect"
+                    string="Connect"
+                    type="object"
+                    invisible="not show_fints_connect"
+                />
+            </xpath>
+        </field>
+    </record>
+</odoo>
