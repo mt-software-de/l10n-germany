@@ -20,9 +20,6 @@ from .fints_client import FinTS3PinTanClient
 class OnlineBankStatementProvider(models.Model):
     _inherit = "online.bank.statement.provider"
 
-    # The PIN gives access to the bank account. Only for administrators,
-    # accessed with sudo.
-    password = fields.Char(groups="base.group_system")
     fints_blz = fields.Char(string="Bank Code (BLZ)")
     fints_customer_id = fields.Char(
         string="Customer ID",
