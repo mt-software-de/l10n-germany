@@ -17,6 +17,7 @@ class OnlineBankStatementPullWizard(models.TransientModel):
                 "type": "warning",
                 "title": self.env._("Bank Confirmation Required"),
                 "message": message,
+                "next": {"type": "ir.actions.act_window_close"},
                 "sticky": True,
             },
         }
