@@ -74,6 +74,17 @@ class OnlineBankStatementProvider(models.Model):
     # its parameters announce, comma separated
     fints_tan_segment_types = fields.Char(readonly=True, copy=False)
 
+    @api.onchange("api_base")
+    def _onchange_api_base(self):
+        self.update(
+            {
+                "username": False,
+                "password": False,
+                "fints_blz": False,
+                "fints_customer_id": False,
+            }
+        )
+
     @api.model
     def _get_available_services(self):
         return super()._get_available_services() + [("fints", "FinTS")]

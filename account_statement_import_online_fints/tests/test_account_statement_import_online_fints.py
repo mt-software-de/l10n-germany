@@ -263,6 +263,13 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         with self.assertRaisesRegex(ValidationError, "must stay enabled"):
             self.journal.generate_unique_import_id = False
 
+    def test_onchange_api_base_clears_fints_credentials(self):
+        self.provider.fints_customer_id = "customer"
+        self.provider.api_base = "https://new-fints.example.com/"
+        self.provider._onchange_api_base()
+        for field in ("username", "password", "fints_blz", "fints_customer_id"):
+            self.assertFalse(self.provider[field])
+
     def test_connect_one_step_mechanism(self):
         """python-fints keeps the one step method if the bank allows it"""
         self.bank.auto_mechanism = "999"
