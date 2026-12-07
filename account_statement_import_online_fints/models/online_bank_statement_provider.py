@@ -1,4 +1,5 @@
 # Copyright 2026 Michael Tietz (MT Software) <mtietz@mt-software.de>
+# Copyright 2026 Matthias Kuntze-Fechner (MT Software) <mkf@mt-software.de>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from base64 import b64decode, b64encode
