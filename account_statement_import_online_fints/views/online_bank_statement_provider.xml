@@ -54,8 +54,7 @@
                         readonly="fints_state != 'disconnected'"
                     />
                     <field
-                        name="password"
-                        string="PIN"
+                        name="fints_pin"
                         password="True"
                         required="service == 'fints'"
                     />

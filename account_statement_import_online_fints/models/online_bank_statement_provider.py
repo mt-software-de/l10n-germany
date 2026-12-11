@@ -21,8 +21,9 @@ class OnlineBankStatementProvider(models.Model):
     _inherit = "online.bank.statement.provider"
 
     # The PIN gives access to the bank account. Only for administrators,
-    # accessed with sudo.
-    password = fields.Char(groups="base.group_system")
+    # accessed with sudo. Not the password of the base module, which the other
+    # services read without sudo.
+    fints_pin = fields.Char(string="PIN", copy=False, groups="base.group_system")
     fints_blz = fields.Char(string="Bank Code (BLZ)")
     fints_customer_id = fields.Char(
         string="Customer ID",
@@ -103,7 +104,7 @@ class OnlineBankStatementProvider(models.Model):
         client = self._fints_get_client_class()(
             self.fints_blz,
             self.username,
-            self.sudo().password,
+            self.sudo().fints_pin,
             self.api_base,
             customer_id=self.fints_customer_id or None,
             product_id=self.fints_product_id,

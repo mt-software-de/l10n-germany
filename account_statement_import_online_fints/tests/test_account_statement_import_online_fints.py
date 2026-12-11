@@ -167,7 +167,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
                 "fints_blz": "37040044",
                 "api_base": "https://fints.example.com/",
                 "username": "user",
-                "password": "pin",
+                "fints_pin": "pin",
                 "fints_product_id": "PRODUCT",
             }
         )
@@ -549,9 +549,11 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         )
         self.assertEqual(len(self._statement_lines()), 3)
         provider.invalidate_recordset()
-        for field in ("password", "fints_client_data"):
+        for field in ("fints_pin", "fints_client_data"):
             with self.assertRaises(AccessError):
                 provider.read([field])
+        # The password of the other services stays accessible
+        provider.read(["password"])
         self.assertTrue(self.provider.fints_client_data)
         provider.action_fints_disconnect()
         self.assertFalse(self.provider.fints_client_data)
