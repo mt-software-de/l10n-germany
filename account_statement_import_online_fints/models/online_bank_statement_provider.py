@@ -79,6 +79,38 @@ class OnlineBankStatementProvider(models.Model):
     fints_tan_segment_types = fields.Char(readonly=True, copy=False)
 
     @api.model
+    def _fints_connection_fields(self):
+        """Fields defining the server and the login the PIN is sent to"""
+        return ["api_base", "fints_blz", "username", "fints_customer_id"]
+
+    def write(self, vals):
+        # Others than administrators can change the connection, but must not
+        # be able to send the PIN to a server of their own
+        changed = self.browse()
+        fnames = set(vals) & set(self._fints_connection_fields())
+        if fnames and not self.env.is_system():
+            changed = self.filtered(
+                lambda provider: provider.sudo().fints_pin
+                and any((provider[f] or False) != (vals[f] or False) for f in fnames)
+            )
+        res = super().write(vals)
+        if changed:
+            changed.sudo()._fints_forget_pin()
+        return res
+
+    def _fints_forget_pin(self):
+        self.write({"fints_pin": False})
+        self.action_fints_disconnect()
+        for provider in self:
+            provider.message_post(
+                body=self.env._(
+                    "The connection to the bank was changed, an administrator "
+                    "has to set the PIN again."
+                ),
+                subtype_xmlid="mail.mt_comment",
+            )
+
+    @api.model
     def _get_available_services(self):
         return super()._get_available_services() + [("fints", "FinTS")]
 

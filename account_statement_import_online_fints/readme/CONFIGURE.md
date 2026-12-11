@@ -16,7 +16,10 @@ To configure the provider:
 The PIN and the state of the FinTS connection, including the account
 numbers and names provided by the bank, are stored unencrypted in the
 database. Restrict the access to the database and its backups
-accordingly. Only administrators can read and set them.
+accordingly. Only administrators can read and set them. If others than
+administrators change the bank code, the server URL, the login or the
+customer ID, the PIN is removed and the provider is disconnected, so that
+the PIN can not be sent to another server.
 
 The transactions provided via FinTS carry no unique identifier.
 Selecting FinTS as provider therefore enables *Generate Missing Import

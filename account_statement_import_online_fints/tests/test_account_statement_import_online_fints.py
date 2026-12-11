@@ -558,6 +558,35 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         provider.action_fints_disconnect()
         self.assertFalse(self.provider.fints_client_data)
 
+    @freeze_time("2026-10-02 10:00:00")
+    def test_connection_changed_forgets_pin(self):
+        """Others than administrators can not send the PIN to another
+        server"""
+        accountant = self.env["res.users"].create(
+            {
+                "name": "Accountant",
+                "login": "fints_accountant",
+                "groups_id": [(6, 0, self.env.ref("account.group_account_user").ids)],
+            }
+        )
+        self.provider.action_fints_connect()
+        provider = self.provider.with_user(accountant)
+        # Unchanged values keep the PIN
+        provider.write(
+            {"api_base": "https://fints.example.com/", "fints_customer_id": False}
+        )
+        self.assertEqual(self.provider.fints_pin, "pin")
+        self.assertEqual(self.provider.fints_state, "connected")
+        provider.api_base = "https://attacker.example.com/"
+        self.assertFalse(self.provider.fints_pin)
+        self.assertFalse(self.provider.fints_client_data)
+        self.assertEqual(self.provider.fints_state, "disconnected")
+        self.assertIn("set the PIN again", self.provider.message_ids[0].body)
+        # Administrators keep it
+        self.provider.fints_pin = "pin"
+        self.provider.username = "other"
+        self.assertEqual(self.provider.fints_pin, "pin")
+
     def test_tan_segment_types_kept(self):
         """The commands the bank only accepts with a TAN segment are kept
         between the pulls, until the provider gets disconnected"""
