@@ -14,6 +14,7 @@ from stdnum import iban
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..exceptions import FinTSAccessError
 from .fints_client import FinTS3PinTanClient
 
 
@@ -370,7 +371,7 @@ class OnlineBankStatementProvider(models.Model):
         self._fints_store_client(client)
         if sca_required:
             self._fints_tan_required()
-            raise UserError(
+            raise FinTSAccessError(
                 self.env._(
                     "The bank asks to confirm the access of provider %s again.",
                     self.name,
@@ -379,7 +380,7 @@ class OnlineBankStatementProvider(models.Model):
         if isinstance(response, NeedTANResponse):
             if response.decoupled and self.fints_confirmation_timeout:
                 # Missed the confirmation of this pull, the next one asks again
-                raise UserError(
+                raise FinTSAccessError(
                     self.env._(
                         "The access of provider %s was not confirmed in the "
                         "banking app in time.",
@@ -387,7 +388,7 @@ class OnlineBankStatementProvider(models.Model):
                     )
                 )
             self._fints_tan_required()
-            raise UserError(
+            raise FinTSAccessError(
                 self.env._(
                     "The bank asks to confirm the access of provider %s again.",
                     self.name,

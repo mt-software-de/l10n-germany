@@ -438,6 +438,43 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self.assertEqual(self.provider.fints_state, "tan_required")
         self.assertFalse(self._statement_lines())
 
+    def _pull_wizard(self):
+        return (
+            self.env["online.bank.statement.pull.wizard"]
+            .with_context(active_model=self.provider._name, active_id=self.provider.id)
+            .create(
+                {
+                    "date_since": datetime(2026, 10, 1, 8),
+                    "date_until": datetime(2026, 10, 2, 8),
+                }
+            )
+        )
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_pull_wizard_confirmation_required(self):
+        """A manual pull shows that the bank asks for a confirmation instead
+        of raising it, which would roll back the state of the provider"""
+        self.provider.action_fints_connect()
+        self.bank.sca_required = True
+        for action_name in ("action_pull", "action_debug"):
+            self.provider.fints_state = "connected"
+            self.provider.sudo().fints_client_data = False
+            old_messages = self.provider.message_ids
+            action = getattr(self._pull_wizard(), action_name)()
+            self.assertEqual(action["tag"], "display_notification")
+            self.assertEqual(action["params"]["type"], "warning")
+            self.assertIn("confirm the access", action["params"]["message"])
+            self.assertEqual(self.provider.fints_state, "tan_required")
+            self.assertTrue(self.provider.sudo().fints_client_data)
+            messages = self.provider.message_ids - old_messages
+            self.assertEqual(
+                len(messages.filtered(lambda m: "confirm the access again" in m.body)),
+                1,
+            )
+        # Other errors are still raised
+        with self.assertRaisesRegex(UserError, "not connected"):
+            self._pull_wizard().action_pull()
+
     def test_end_bootstrap_mode(self):
         """python-fints raises FinTSSCARequiredError only out of its bootstrap
         mode, which it only ends in get_tan_media()"""
