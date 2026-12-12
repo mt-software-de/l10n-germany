@@ -7,6 +7,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock
 
+from cryptography.fernet import Fernet
 from fints.exceptions import (
     FinTSClientPINError,
     FinTSClientTemporaryAuthError,
@@ -17,7 +18,7 @@ from freezegun import freeze_time
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import common
-from odoo.tools import file_open, mute_logger
+from odoo.tools import config, file_open, mute_logger
 
 _module = "odoo.addons.account_statement_import_online_fints"
 _provider_module = _module + ".models.online_bank_statement_provider"
@@ -56,6 +57,7 @@ class FakeClient:
     tan_segment_types = frozenset()
 
     def __init__(self, *args, **kwargs):
+        self.bank.pins.append(args[2])
         self.from_data = kwargs.get("from_data")
         self.selected_tan_medium = None
         # The selected TAN method is restored from the stored client data
@@ -156,6 +158,10 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.key = Fernet.generate_key().decode()
+        cls.enterClassContext(
+            mock.patch.dict(config.options, {"fints_encryption_key": cls.key})
+        )
         cls.journal = cls.env["account.journal"].create(
             {
                 "name": "FinTS Bank",
@@ -174,7 +180,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
                 "fints_blz": "37040044",
                 "api_base": "https://fints.example.com/",
                 "username": "user",
-                "fints_pin": "pin",
+                "fints_pin": "secret pin",
                 "fints_product_id": "PRODUCT",
             }
         )
@@ -195,6 +201,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             logins=0,
             login_error=None,
             mt940_more_days="",
+            pins=[],
         )
         FakeClient.bank = self.bank
         self.sleep = mock.Mock()
@@ -685,9 +692,12 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         )
         self.assertEqual(len(self._statement_lines()), 3)
         provider.invalidate_recordset()
-        for field in ("fints_pin", "fints_client_data"):
+        for field in ("fints_pin", "fints_pin_encrypted", "fints_client_data"):
             with self.assertRaises(AccessError):
                 provider.read([field])
+        self.assertTrue(provider.fints_pin_set)
+        with self.assertRaises(AccessError):
+            provider.action_fints_remove_pin()
         # The password of the other services stays accessible
         provider.read(["password"])
         self.assertTrue(self.provider.fints_client_data)
@@ -711,17 +721,81 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         provider.write(
             {"api_base": "https://fints.example.com/", "fints_customer_id": False}
         )
-        self.assertEqual(self.provider.fints_pin, "pin")
+        self.assertTrue(self.provider.fints_pin_set)
         self.assertEqual(self.provider.fints_state, "connected")
         provider.api_base = "https://attacker.example.com/"
-        self.assertFalse(self.provider.fints_pin)
+        self.assertFalse(self.provider.fints_pin_set)
         self.assertFalse(self.provider.fints_client_data)
         self.assertEqual(self.provider.fints_state, "disconnected")
         self.assertIn("set the PIN again", self.provider.message_ids[0].body)
         # Administrators keep it
-        self.provider.fints_pin = "pin"
+        self.provider.fints_pin = "secret pin"
         self.provider.username = "other"
-        self.assertEqual(self.provider.fints_pin, "pin")
+        self.assertTrue(self.provider.fints_pin_set)
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_secrets_encrypted(self):
+        """The PIN and the client data are stored encrypted, the PIN can not be
+        read again"""
+        self.provider.action_fints_connect()
+        self.assertEqual(self.bank.pins, ["secret pin"])
+        self.env.flush_all()
+        self.env.cr.execute(
+            "SELECT fints_pin_encrypted, fints_client_data "
+            "FROM online_bank_statement_provider WHERE id = %s",
+            [self.provider.id],
+        )
+        pin_token, client_token = self.env.cr.fetchone()
+        self.assertNotIn("secret pin", pin_token)
+        self.assertNotIn("client data", client_token)
+        fernet = Fernet(self.key)
+        self.assertEqual(fernet.decrypt(pin_token.encode()), b"secret pin")
+        self.assertEqual(fernet.decrypt(client_token.encode()), b"client data")
+        self.assertFalse(self.provider.fints_pin)
+        self.assertTrue(self.provider.fints_pin_set)
+        self.assertEqual(self.provider._fints_get_client().from_data, b"client data")
+        # A new PIN replaces it, an empty one keeps it
+        self.provider.fints_pin = "new pin"
+        self.provider.fints_pin = False
+        self.assertEqual(self.provider._fints_get_pin(), "new pin")
+        self.provider.action_fints_remove_pin()
+        self.assertFalse(self.provider.fints_pin_set)
+        with self.assertRaisesRegex(UserError, "Set the PIN"):
+            self.provider._fints_get_client()
+
+    def test_encryption_key_required(self):
+        with mock.patch.dict(config.options, {"fints_encryption_key": ""}):
+            with self.assertRaisesRegex(UserError, "fints_encryption_key"):
+                self.provider.fints_pin = "other pin"
+            with self.assertRaisesRegex(UserError, "fints_encryption_key"):
+                self.provider.action_fints_connect()
+        with mock.patch.dict(config.options, {"fints_encryption_key": "invalid"}):
+            with self.assertRaisesRegex(UserError, "is invalid"):
+                self.provider.action_fints_connect()
+
+    @freeze_time("2026-10-02 10:00:00")
+    @mute_logger(_provider_module)
+    def test_encryption_key_replaced(self):
+        """The old keys still decrypt, a lost key needs the PIN set again"""
+        self.provider.action_fints_connect()
+        new_key = Fernet.generate_key().decode()
+        with mock.patch.dict(
+            config.options, {"fints_encryption_key": f"{new_key},{self.key}"}
+        ):
+            self.assertEqual(
+                self.provider._fints_get_client().from_data, b"client data"
+            )
+            self.provider.fints_pin = "new pin"
+        with mock.patch.dict(config.options, {"fints_encryption_key": new_key}):
+            # The client data starts over, the bank asks for a confirmation
+            self.assertIsNone(self.provider._fints_get_client().from_data)
+            self.assertEqual(self.bank.pins[-1], "new pin")
+        lost_key = Fernet.generate_key().decode()
+        with mock.patch.dict(config.options, {"fints_encryption_key": lost_key}):
+            with self.assertRaisesRegex(UserError, "can not be decrypted"):
+                self.provider._fints_get_client()
+        self.assertEqual(self.provider.fints_state, "disconnected")
+        self.assertIn("set it again", self.provider.message_ids[0].body)
 
     def test_tan_segment_types_kept(self):
         """The commands the bank only accepts with a TAN segment are kept

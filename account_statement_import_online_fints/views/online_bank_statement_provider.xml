@@ -53,10 +53,16 @@
                         name="fints_customer_id"
                         readonly="fints_state != 'disconnected'"
                     />
-                    <field
-                        name="fints_pin"
-                        password="True"
-                        required="service == 'fints'"
+                    <field name="fints_pin_set" />
+                    <field name="fints_pin" password="True" />
+                    <button
+                        name="action_fints_remove_pin"
+                        type="object"
+                        string="Remove PIN"
+                        invisible="not fints_pin_set"
+                        groups="base.group_system"
+                        class="btn-link"
+                        colspan="2"
                     />
                     <field name="fints_product_id" required="service == 'fints'" />
                     <field name="fints_tan_mechanism" />

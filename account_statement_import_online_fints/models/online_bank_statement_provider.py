@@ -3,12 +3,13 @@
 
 import logging
 import re
-from base64 import b64decode, b64encode
+from base64 import b64encode
 from datetime import timedelta
 from decimal import Decimal
 from time import monotonic, sleep
 
 import requests
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fints.client import NeedTANResponse
 from fints.exceptions import (
     FinTSClientPINError,
@@ -20,7 +21,8 @@ from lxml import etree
 from stdnum import iban
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools import config
 
 from ..exceptions import FinTSAccessError
 from .fints_client import FinTS3PinTanClient
@@ -34,10 +36,20 @@ _PULL_CACHE = "account_statement_import_online_fints.pull"
 class OnlineBankStatementProvider(models.Model):
     _inherit = "online.bank.statement.provider"
 
-    # The PIN gives access to the bank account. Only for administrators,
-    # accessed with sudo. Not the password of the base module, which the other
-    # services read without sudo.
-    fints_pin = fields.Char(string="PIN", copy=False, groups="base.group_system")
+    # The PIN gives access to the bank account. Only administrators set it, it
+    # is stored encrypted and can not be read again. Not the password of the
+    # base module, which the other services read without sudo.
+    fints_pin = fields.Char(
+        string="PIN",
+        compute="_compute_fints_pin",
+        inverse="_inverse_fints_pin",
+        groups="base.group_system",
+        help="Stored encrypted, it can not be read again.",
+    )
+    fints_pin_encrypted = fields.Char(copy=False, groups="base.group_system")
+    fints_pin_set = fields.Boolean(
+        string="PIN Stored", compute="_compute_fints_pin_set"
+    )
     fints_blz = fields.Char(
         string="Bank Code (BLZ)",
         compute="_compute_fints_blz",
@@ -91,13 +103,99 @@ class OnlineBankStatementProvider(models.Model):
     # Opaque state of the FinTS client (system id, bank and user parameter
     # data, the latter including the account numbers and names). The strong
     # customer authentication is bound to the system id, so it has to be kept
-    # between the pulls. Only for administrators, accessed with sudo.
-    fints_client_data = fields.Binary(
-        attachment=False, copy=False, groups="base.group_system"
-    )
+    # between the pulls. Stored encrypted like the PIN, with which it gives
+    # access to the transactions without a new confirmation. Only for
+    # administrators, accessed with sudo.
+    fints_client_data = fields.Char(copy=False, groups="base.group_system")
     # Types of the commands the bank only accepts with a TAN segment, whatever
     # its parameters announce, comma separated
     fints_tan_segment_types = fields.Char(readonly=True, copy=False)
+
+    def _compute_fints_pin(self):
+        # Write only
+        self.fints_pin = False
+
+    def _inverse_fints_pin(self):
+        for provider in self:
+            if provider.fints_pin:
+                provider.sudo().fints_pin_encrypted = self._fints_encrypt(
+                    provider.fints_pin.encode()
+                )
+
+    @api.depends("fints_pin_encrypted")
+    def _compute_fints_pin_set(self):
+        for provider in self:
+            provider.fints_pin_set = bool(provider.sudo().fints_pin_encrypted)
+
+    @api.model
+    def _fints_fernet(self):
+        """Return the cipher of the secrets: the first key of the option
+        fints_encryption_key of the server configuration encrypts, all of them
+        decrypt, to replace a key"""
+        keys = [
+            key.strip()
+            for key in (config.get("fints_encryption_key") or "").split(",")
+            if key.strip()
+        ]
+        if not keys:
+            raise UserError(
+                self.env._(
+                    "FinTS stores the PIN and the connection encrypted: set the "
+                    "option fints_encryption_key in the configuration file of the "
+                    "Odoo server first, see the configuration of the module."
+                )
+            )
+        try:
+            return MultiFernet([Fernet(key) for key in keys])
+        except ValueError as error:
+            raise UserError(
+                self.env._(
+                    "The option fints_encryption_key of the server configuration "
+                    "is invalid: %s",
+                    error,
+                )
+            ) from error
+
+    @api.model
+    def _fints_encrypt(self, data):
+        return self._fints_fernet().encrypt(data).decode()
+
+    @api.model
+    def _fints_decrypt(self, token):
+        """Return the decrypted data, or None if the token was encrypted with
+        another key"""
+        try:
+            return self._fints_fernet().decrypt(token.encode())
+        except InvalidToken:
+            return None
+
+    def _fints_get_pin(self):
+        self.ensure_one()
+        token = self.sudo().fints_pin_encrypted
+        if not token:
+            raise UserError(self.env._("Set the PIN of provider %s first.", self.name))
+        pin = self._fints_decrypt(token)
+        if pin is None:
+            self.action_fints_disconnect()
+            self.message_post(
+                body=self.env._(
+                    "The PIN can not be decrypted with the key of the server "
+                    "configuration, an administrator has to set it again."
+                ),
+                subtype_xmlid="mail.mt_comment",
+            )
+            raise FinTSAccessError(
+                self.env._(
+                    "The PIN of provider %s can not be decrypted, set it again.",
+                    self.name,
+                )
+            )
+        return pin.decode()
+
+    def action_fints_remove_pin(self):
+        if not self.env.is_system():
+            raise AccessError(self.env._("Only administrators can remove the PIN."))
+        self.sudo().fints_pin_encrypted = False
 
     @api.depends("account_number")
     def _compute_fints_blz(self):
@@ -136,7 +234,7 @@ class OnlineBankStatementProvider(models.Model):
         fnames = set(vals) & set(self._fints_connection_fields())
         if fnames and not self.env.is_system():
             changed = self.filtered(
-                lambda provider: provider.sudo().fints_pin
+                lambda provider: provider.sudo().fints_pin_encrypted
                 and any((provider[f] or False) != (vals[f] or False) for f in fnames)
             )
         res = super().write(vals)
@@ -145,7 +243,7 @@ class OnlineBankStatementProvider(models.Model):
         return res
 
     def _fints_forget_pin(self):
-        self.write({"fints_pin": False})
+        self.write({"fints_pin_encrypted": False})
         self.action_fints_disconnect()
         for provider in self:
             provider.message_post(
@@ -209,15 +307,25 @@ class OnlineBankStatementProvider(models.Model):
             raise UserError(
                 self.env._("Set the FinTS product ID of provider %s first.", self.name)
             )
-        client_data = self.sudo().fints_client_data
+        pin = self._fints_get_pin()
+        client_data = None
+        if self.sudo().fints_client_data:
+            client_data = self._fints_decrypt(self.sudo().fints_client_data)
+            if client_data is None:
+                # Encrypted with another key: start over, the bank asks for a
+                # confirmation again
+                _logger.warning(
+                    "FinTS provider %s: the client data can not be decrypted",
+                    self.name,
+                )
         client = self._fints_get_client_class()(
             self.fints_blz,
             self.username,
-            self.sudo().fints_pin,
+            pin,
             self.api_base,
             customer_id=self.fints_customer_id or None,
             product_id=self.fints_product_id,
-            from_data=b64decode(client_data) if client_data else None,
+            from_data=client_data,
         )
         if self.fints_tan_medium:
             client.selected_tan_medium = self.fints_tan_medium
@@ -236,7 +344,7 @@ class OnlineBankStatementProvider(models.Model):
         if state:
             vals["fints_state"] = state
         self.write(vals)
-        self.sudo().fints_client_data = b64encode(
+        self.sudo().fints_client_data = self._fints_encrypt(
             client.deconstruct(including_private=True)
         )
 
