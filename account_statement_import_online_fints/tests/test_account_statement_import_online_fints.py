@@ -107,7 +107,7 @@ class FakeClient:
 
     def get_transactions(self, account, start_date, end_date):
         assert self.bank.mt940
-        self.last_fetch = ("get_transactions", (account, start_date, end_date))
+        self.bank.last_fetch = ("get_transactions", (account, start_date, end_date))
         self.bank.fetched.append((account.iban, start_date, end_date))
         if self.bank.sca_required:
             raise FinTSSCARequiredError("Starke Authentifizierung erforderlich.")
@@ -120,7 +120,10 @@ class FakeClient:
 
     def get_transactions_xml(self, account, start_date, end_date):
         assert not self.bank.mt940
-        self.last_fetch = ("get_transactions_xml", (account, start_date, end_date))
+        self.bank.last_fetch = (
+            "get_transactions_xml",
+            (account, start_date, end_date),
+        )
         self.bank.fetched.append((account.iban, start_date, end_date))
         if self.bank.transactions_tan:
             return FakeTANResponse(decoupled=True, name="transactions")
@@ -144,7 +147,7 @@ class FakeClient:
             self.bank.transactions_tan = False
             if challenge.resume_method == "_continue_check_transactions_access":
                 return None
-            method, args = self.last_fetch
+            method, args = self.bank.last_fetch
             return getattr(self, method)(*args)
         self.bank.confirmations -= 1
         if self.bank.confirmations:
@@ -579,8 +582,71 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
                 1,
             )
         # Other errors are still raised
+        self.provider.action_fints_disconnect()
         with self.assertRaisesRegex(UserError, "not connected"):
             self._pull_wizard().action_pull()
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_pull_wizard_tan(self):
+        """A manual pull asks for the confirmation in its dialog, then imports
+        the transactions without fetching them again"""
+        self.provider.action_fints_connect()
+        self.bank.transactions_tan = True
+        self.bank.fetched.clear()
+        wizard = self._pull_wizard()
+        action = wizard.action_pull()
+        self.assertEqual(
+            (action["res_model"], action["res_id"]), (wizard._name, wizard.id)
+        )
+        self.assertEqual(action["context"]["active_id"], self.provider.id)
+        self.assertTrue(wizard.tan_data)
+        self.assertTrue(wizard.decoupled)
+        self.assertEqual(wizard.fints_stage, "transactions")
+        self.assertFalse(self._statement_lines())
+        action = wizard.with_context(**action["context"]).action_fints_confirm()
+        self.assertEqual(action["res_model"], "account.bank.statement")
+        self.assertEqual(len(self._statement_lines()), 3)
+        # The fake bank fetches again to answer the TAN, the import does not
+        self.assertEqual(len(self.bank.fetched), 2)
+        self.assertEqual(self.provider.fints_state, "connected")
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_pull_wizard_tan_pending(self):
+        """The bank asks to confirm the login in the app, which is still
+        pending on the first try. A pull confirms the access again."""
+        self.provider.action_fints_connect()
+        self.provider.fints_state = "tan_required"
+        self.bank.confirmations = 2
+        wizard = self._pull_wizard()
+        action = wizard.action_pull()
+        self.assertEqual(wizard.fints_stage, "init")
+        wizard = wizard.with_context(**action["context"])
+        wizard.action_fints_confirm()
+        self.assertTrue(wizard.pending)
+        self.assertFalse(self._statement_lines())
+        wizard.action_fints_confirm()
+        self.assertEqual(len(self._statement_lines()), 3)
+        self.assertEqual(self.provider.fints_state, "connected")
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_pull_wizard_tan_debug(self):
+        self.provider.action_fints_connect()
+        self.bank.transactions_tan = True
+        wizard = self._pull_wizard()
+        action = wizard.action_debug()
+        action = wizard.with_context(**action["context"]).action_fints_confirm()
+        self.assertEqual(action["res_model"], "online.bank.statement.pull.debug")
+        self.assertFalse(self._statement_lines())
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_pull_wizard_tan_forged(self):
+        self.provider.action_fints_connect()
+        self.bank.transactions_tan = True
+        wizard = self._pull_wizard()
+        action = wizard.action_pull()
+        wizard.tan_data = b"Zm9yZ2Vk"
+        with self.assertRaisesRegex(UserError, "invalid"):
+            wizard.with_context(**action["context"]).action_fints_confirm()
 
     def test_end_bootstrap_mode(self):
         """python-fints raises FinTSSCARequiredError only out of its bootstrap

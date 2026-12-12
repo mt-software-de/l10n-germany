@@ -23,13 +23,15 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import config
 
-from ..exceptions import FinTSAccessError
+from ..exceptions import FinTSAccessError, FinTSTanRequest
 from .fints_client import FinTS3PinTanClient
 
 _logger = logging.getLogger(__name__)
 
 # Key of the transactions fetched during a pull in the cache of the cursor
 _PULL_CACHE = "account_statement_import_online_fints.pull"
+# Key of the transactions fetched before a pull, e.g. after a TAN, by provider
+PREFETCHED_CACHE = "account_statement_import_online_fints.prefetched"
 
 
 class OnlineBankStatementProvider(models.Model):
@@ -263,7 +265,10 @@ class OnlineBankStatementProvider(models.Model):
         instead of one per period"""
         cache = self.env.cr.cache
         previous = cache.get(_PULL_CACHE)
-        cache[_PULL_CACHE] = {"until": date_until, "data": {}}
+        cache[_PULL_CACHE] = {
+            "until": date_until,
+            "data": cache.pop(PREFETCHED_CACHE, None) or {},
+        }
         try:
             return super()._pull(date_since, date_until)
         finally:
@@ -547,31 +552,49 @@ class OnlineBankStatementProvider(models.Model):
         )
         if start_date > end_date:
             return [], {}
-        if self.fints_state != "connected":
+        # A manual pull asks for the confirmation itself
+        states = ["connected"]
+        if self.env.context.get("fints_interactive"):
+            states.append("tan_required")
+        if self.fints_state not in states:
             raise UserError(
                 self.env._(
                     "Provider %s is not connected to the bank, click on 'Connect'.",
                     self.name,
                 )
             )
-        client = self._fints_get_client()
+        return self._fints_run_fetch(self._fints_get_client(), start_date, end_date)
+
+    def _fints_run_fetch(
+        self, client, start_date, end_date, paused=None, stage=None, tan=None
+    ):
+        """Fetch the transactions from start_date until end_date (inclusive),
+        or resume a fetch paused for a TAN.
+
+        :param paused: the paused dialog and the TAN request to resume
+        :param stage: the step of the fetch the dialog was paused at
+        :raise FinTSTanRequest: in a manual pull, if the bank asks for a TAN
+        """
+        self.ensure_one()
+        dialog_data = None
         try:
-            with client:
-                response = client.init_tan_response
-                if response:
-                    response = self._fints_wait_confirmation(client, response)
-                if not isinstance(response, NeedTANResponse):
-                    response = self._fints_wait_confirmation(
-                        client, client.get_sepa_accounts()
-                    )
-                if not isinstance(response, NeedTANResponse):
-                    account = self._fints_get_account(response)
-                    response = self._fints_wait_confirmation(
-                        client,
-                        self._fints_get_transactions(
-                            client, account, start_date, end_date
-                        ),
-                    )
+            if paused:
+                context = client.resume_dialog(paused[0])
+            else:
+                context = client
+            with context:
+                if paused:
+                    response = client.send_tan(paused[1], tan or "")
+                else:
+                    stage = "init"
+                    response = client.init_tan_response
+                    if response:
+                        response = self._fints_wait_confirmation(client, response)
+                stage, response = self._fints_fetch_steps(
+                    client, stage, response, start_date, end_date
+                )
+                if self._fints_ask_tan(response):
+                    dialog_data = client.pause_dialog()
         except (FinTSClientPINError, FinTSClientTemporaryAuthError) as error:
             self._fints_login_rejected()
             raise FinTSAccessError(
@@ -589,6 +612,8 @@ class OnlineBankStatementProvider(models.Model):
         else:
             sca_required = False
         self._fints_store_client(client)
+        if dialog_data:
+            raise FinTSTanRequest(response, dialog_data, stage, start_date, end_date)
         if sca_required:
             self._fints_tan_required()
             raise FinTSAccessError(
@@ -614,6 +639,8 @@ class OnlineBankStatementProvider(models.Model):
                     self.name,
                 )
             )
+        if self.fints_state == "tan_required":
+            self.fints_state = "connected"
         if self._fints_supports_mt940(client):
             lines = [self._fints_prepare_mt940_line(t.data) for t in response]
             balance_end = self._fints_mt940_balance_end(response)
@@ -622,6 +649,41 @@ class OnlineBankStatementProvider(models.Model):
             lines = self._fints_parse_camt(booked_streams)
             balance_end = self._fints_camt_balance_end(booked_streams)
         return lines, self._fints_statement_balances(lines, balance_end)
+
+    def _fints_fetch_steps(self, client, stage, response, start_date, end_date):
+        """Continue the fetch from the given step, until the transactions are
+        fetched or the bank asks for a TAN.
+
+        :param stage: "init" after the dialog initialization, "accounts" after
+            fetching the accounts, "transactions" after fetching the
+            transactions
+        :param response: the response to the command of the step
+        :return: the step and the response the fetch stopped at
+        """
+        if stage == "init":
+            if isinstance(response, NeedTANResponse):
+                return stage, response
+            stage = "accounts"
+            response = self._fints_wait_confirmation(client, client.get_sepa_accounts())
+        if stage == "accounts":
+            if isinstance(response, NeedTANResponse):
+                return stage, response
+            account = self._fints_get_account(response)
+            stage = "transactions"
+            response = self._fints_wait_confirmation(
+                client,
+                self._fints_get_transactions(client, account, start_date, end_date),
+            )
+        return stage, response
+
+    def _fints_ask_tan(self, response):
+        """Whether to pause the dialog for the user to confirm it: only in a
+        manual pull, which did not wait for the confirmation in the app"""
+        return (
+            isinstance(response, NeedTANResponse)
+            and self.env.context.get("fints_interactive")
+            and not (response.decoupled and self.fints_confirmation_timeout)
+        )
 
     @api.model
     def _fints_statement_balances(self, lines, balance_end):
