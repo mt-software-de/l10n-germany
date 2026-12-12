@@ -23,6 +23,7 @@ from odoo.tools import config, file_open, mute_logger
 _module = "odoo.addons.account_statement_import_online_fints"
 _provider_module = _module + ".models.online_bank_statement_provider"
 _wizard_module = _module + ".wizards.online_bank_statement_fints_tan"
+_mixin_module = _module + ".wizards.online_bank_statement_fints_tan_mixin"
 
 IBAN = "DE89370400440532013000"
 
@@ -210,7 +211,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             mock.patch(_provider_module + ".FinTS3PinTanClient", FakeClient),
             mock.patch(_provider_module + ".NeedTANResponse", FakeTANResponse),
             mock.patch(_wizard_module + ".NeedTANResponse", FakeTANResponse),
-            mock.patch(_wizard_module + ".NeedRetryResponse", FakeTANResponse),
+            mock.patch(_mixin_module + ".NeedRetryResponse", FakeTANResponse),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

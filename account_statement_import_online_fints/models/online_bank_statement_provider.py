@@ -3,7 +3,6 @@
 
 import logging
 import re
-from base64 import b64encode
 from datetime import timedelta
 from decimal import Decimal
 from time import monotonic, sleep
@@ -478,20 +477,10 @@ class OnlineBankStatementProvider(models.Model):
         self.ensure_one()
         self._fints_store_client(client, "tan_required")
         Wizard = self.env["online.bank.statement.fints.tan"]
-        tan_data = response.get_data()
         wizard = Wizard.create(
             {
                 "provider_id": self.id,
-                "dialog_data": b64encode(dialog_data),
-                "tan_data": b64encode(tan_data),
-                "signature": Wizard._get_signature(self, dialog_data, tan_data),
-                # The decoupled flag gets lost by NeedTANResponse.get_data()
-                "decoupled": response.decoupled,
-                "challenge": response.challenge_html,
-                "challenge_image": b64encode(response.challenge_matrix[1])
-                if response.challenge_matrix
-                else False,
-                "challenge_hhduc": response.challenge_hhduc,
+                **Wizard._fints_tan_request_values(self, response, dialog_data),
             }
         )
         return {
