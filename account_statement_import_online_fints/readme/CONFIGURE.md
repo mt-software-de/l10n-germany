@@ -7,9 +7,10 @@ To configure the provider:
 1.  Go to *Invoicing \> Configuration \> Journals* and open the bank
     journal, its bank account must be set.
 2.  Set *Bank Feeds* to *Online* and select *FinTS* as provider.
-3.  As administrator, open the provider and fill in the bank code
-    (BLZ), the FinTS server URL of your bank, your login, your PIN and
-    the FinTS product ID.
+3.  As administrator, open the provider and fill in the FinTS server
+    URL of your bank, your login, your PIN and the FinTS product ID. The
+    bank code (BLZ) is taken from the IBAN, change it if it differs,
+    e.g. after a merger of the bank.
 4.  Click on *Connect*. Confirm the access with a TAN or in your
     banking app, as asked by the wizard.
 

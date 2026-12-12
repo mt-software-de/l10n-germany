@@ -260,6 +260,26 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             self.provider.action_fints_connect()
         self.assertEqual(self.provider.fints_state, "disconnected")
 
+    def test_blz_from_iban(self):
+        journal = self.env["account.journal"].create(
+            {
+                "name": "FinTS Bank 2",
+                "type": "bank",
+                "code": "FINT2",
+                "bank_statements_source": "online",
+                "bank_acc_number": "DE02 1203 0000 0000 2020 51",
+            }
+        )
+        provider = self.env["online.bank.statement.provider"].create(
+            {"service": "fints", "journal_id": journal.id}
+        )
+        self.assertEqual(provider.fints_blz, "12030000")
+        # Kept editable, e.g. after a merger of the bank
+        provider.fints_blz = "37040044"
+        self.assertEqual(provider.fints_blz, "37040044")
+        with self.assertRaisesRegex(ValidationError, "8 digits"):
+            provider.fints_blz = "BYLADEM1001"
+
     def test_connect_confirm_transactions_access(self):
         """Some banks only ask for the confirmation when fetching the
         transactions, the connection asks for it"""

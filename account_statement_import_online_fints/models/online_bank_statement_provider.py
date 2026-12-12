@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import logging
+import re
 from base64 import b64decode, b64encode
 from datetime import timedelta
 from decimal import Decimal
@@ -19,7 +20,7 @@ from lxml import etree
 from stdnum import iban
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 from ..exceptions import FinTSAccessError
 from .fints_client import FinTS3PinTanClient
@@ -34,7 +35,14 @@ class OnlineBankStatementProvider(models.Model):
     # accessed with sudo. Not the password of the base module, which the other
     # services read without sudo.
     fints_pin = fields.Char(string="PIN", copy=False, groups="base.group_system")
-    fints_blz = fields.Char(string="Bank Code (BLZ)")
+    fints_blz = fields.Char(
+        string="Bank Code (BLZ)",
+        compute="_compute_fints_blz",
+        store=True,
+        readonly=False,
+        help="Taken from the IBAN of the journal, change it if the bank code "
+        "differs, e.g. after a merger of the bank.",
+    )
     fints_customer_id = fields.Char(
         string="Customer ID",
         help="Only needed if your bank uses a customer ID that differs "
@@ -87,6 +95,31 @@ class OnlineBankStatementProvider(models.Model):
     # Types of the commands the bank only accepts with a TAN segment, whatever
     # its parameters announce, comma separated
     fints_tan_segment_types = fields.Char(readonly=True, copy=False)
+
+    @api.depends("account_number")
+    def _compute_fints_blz(self):
+        for provider in self:
+            number = iban.compact(provider.account_number or "")
+            if number.startswith("DE") and iban.is_valid(number):
+                provider.fints_blz = number[4:12]
+            else:
+                provider.fints_blz = provider.fints_blz
+
+    @api.constrains("service", "fints_blz")
+    def _check_fints_blz(self):
+        for provider in self:
+            if (
+                provider.service == "fints"
+                and provider.fints_blz
+                and not re.fullmatch(r"\d{8}", provider.fints_blz)
+            ):
+                raise ValidationError(
+                    self.env._(
+                        "The bank code (BLZ) of provider %s must have 8 digits, "
+                        "it is not the BIC.",
+                        provider.name,
+                    )
+                )
 
     @api.model
     def _fints_connection_fields(self):
