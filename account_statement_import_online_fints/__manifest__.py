@@ -22,5 +22,6 @@
         "wizards/online_bank_statement_pull_wizard.xml",
         "views/account_journal.xml",
         "views/online_bank_statement_provider.xml",
+        "views/res_config_settings.xml",
     ],
 }

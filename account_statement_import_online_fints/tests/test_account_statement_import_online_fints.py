@@ -21,6 +21,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import common
 from odoo.tools import SQL, config, file_open, mute_logger
 
+from ..models.online_bank_statement_provider import PRODUCT_REGISTRATION_KEY
+
 _module = "odoo.addons.account_statement_import_online_fints"
 _provider_module = _module + ".models.online_bank_statement_provider"
 _wizard_module = _module + ".wizards.online_bank_statement_fints_tan"
@@ -60,6 +62,7 @@ class FakeClient:
 
     def __init__(self, *args, **kwargs):
         self.bank.pins.append(args[2])
+        self.bank.product_ids.append(kwargs.get("product_id"))
         self.bank.logins_used.append(args[1])
         self.from_data = kwargs.get("from_data")
         self.selected_tan_medium = None
@@ -187,9 +190,11 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
                 "api_base": "https://fints.example.com/",
                 "username": "user",
                 "fints_pin": "secret pin",
-                "fints_product_id": "PRODUCT",
             }
         )
+        cls.env["res.config.settings"].create(
+            {"fints_product_registration": "PRODUCT"}
+        ).execute()
 
     def setUp(self):
         super().setUp()
@@ -208,6 +213,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             login_error=None,
             mt940_more_days="",
             pins=[],
+            product_ids=[],
             logins_used=[],
         )
         FakeClient.bank = self.bank
@@ -1009,6 +1015,15 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         with mock.patch.dict(os.environ, {"FINTS_ENCRYPTION_KEY": other_key}):
             # The option comes first
             self.assertEqual(self.provider._fints_get_pin(), "secret pin")
+
+    def test_product_registration(self):
+        """One product registration number for all providers, from the
+        settings"""
+        self.provider.action_fints_connect()
+        self.assertEqual(self.bank.product_ids, ["PRODUCT"])
+        self.env["ir.config_parameter"].set_param(PRODUCT_REGISTRATION_KEY, False)
+        with self.assertRaisesRegex(UserError, "product registration number"):
+            self.provider.action_fints_connect()
 
     def test_encryption_key_required(self):
         with (

@@ -1,6 +1,8 @@
 FinTS requires a product registration number, which Die Deutsche
 Kreditwirtschaft assigns for free at
 <https://www.fints.org/de/hersteller/produktregistrierung>.
+Set it once for all providers in *Invoicing \> Configuration \>
+Settings*, section *Bank & Cash*, field *FinTS*.
 
 The PIN and the state of the FinTS connection, including the account
 numbers and names provided by the bank, are stored encrypted. Generate a
@@ -28,7 +30,7 @@ To configure the provider:
     journal, its bank account must be set.
 2.  Set *Bank Feeds* to *Online* and select *FinTS* as provider.
 3.  As administrator, open the provider and fill in the FinTS server
-    URL of your bank, your login, your PIN and the FinTS product ID. The
+    URL of your bank, your login and your PIN. The
     bank code (BLZ) is taken from the IBAN, change it if it differs,
     e.g. after a merger of the bank.
 4.  Click on *Connect*. Confirm the access with a TAN or in your

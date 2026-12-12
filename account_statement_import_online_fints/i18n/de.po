@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Odoo Server 18.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 14:56+0000\n"
-"PO-Revision-Date: 2026-12-12 14:56+0000\n"
+"POT-Creation-Date: 2026-12-12 15:23+0000\n"
+"PO-Revision-Date: 2026-12-12 15:23+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
 "MIME-Version: 1.0\n"
@@ -59,6 +59,11 @@ msgid ""
 "Code of the TAN method (security function) to use, see the available TAN "
 "methods. Leave empty to select one automatically."
 msgstr "Code des zu verwendenden TAN-Verfahrens (Sicherheitsfunktion), siehe die verfügbaren TAN-Verfahren. Leer lassen, um eines automatisch auszuwählen."
+
+#. module: account_statement_import_online_fints
+#: model:ir.model,name:account_statement_import_online_fints.model_res_config_settings
+msgid "Config Settings"
+msgstr "Konfigurationseinstellungen"
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_tan_form
@@ -204,6 +209,7 @@ msgstr "Geben Sie den Anmeldenamen ein."
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_provider_form
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.res_config_settings_view_form
 msgid "FinTS"
 msgstr "FinTS"
 
@@ -213,9 +219,9 @@ msgid "FinTS Connection"
 msgstr "FinTS-Verbindung"
 
 #. module: account_statement_import_online_fints
-#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_product_id
-msgid "FinTS Product ID"
-msgstr "FinTS-Produkt-ID"
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_res_config_settings__fints_product_registration
+msgid "FinTS Product Registration Number"
+msgstr "FinTS-Produktregistrierungsnummer"
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_provider_form
@@ -440,7 +446,7 @@ msgid ""
 "- the FinTS server URL of the bank\n"
 "- the login: some banks do not accept an alias via FinTS, e.g. use the VR-NetKey\n"
 "- the PIN\n"
-"- the FinTS product ID: a new one may not be activated yet"
+"- the FinTS product registration number in the settings: a new one may not be activated yet"
 msgstr ""
 "Anbieter %(name)s konnte sich nicht mit der Bank verbinden: %(error)s\n"
 "\n"
@@ -449,7 +455,7 @@ msgstr ""
 "- die FinTS-Server-URL der Bank\n"
 "- den Anmeldenamen: manche Banken akzeptieren über FinTS keinen Alias, verwenden Sie z. B. den VR-NetKey\n"
 "- die PIN\n"
-"- die FinTS-Produkt-ID: eine neue ist eventuell noch nicht freigeschaltet"
+"- die FinTS-Produktregistrierungsnummer in den Einstellungen: eine neue ist eventuell noch nicht freigeschaltet"
 
 #. module: account_statement_import_online_fints
 #. odoo-python
@@ -469,11 +475,17 @@ msgid "Reconnect"
 msgstr "Erneut verbinden"
 
 #. module: account_statement_import_online_fints
-#: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_provider__fints_product_id
+#: model:ir.model.fields,help:account_statement_import_online_fints.field_res_config_settings__fints_product_registration
 msgid ""
 "Registration number of the FinTS product, assigned for free by Die Deutsche "
-"Kreditwirtschaft (https://www.fints.org)."
-msgstr "Registrierungsnummer des FinTS-Produkts, kostenlos vergeben von der Deutschen Kreditwirtschaft (https://www.fints.org)."
+"Kreditwirtschaft (https://www.fints.org). One number for all FinTS "
+"providers."
+msgstr "Registrierungsnummer des FinTS-Produkts, kostenlos vergeben von der Deutschen Kreditwirtschaft (https://www.fints.org). Eine Nummer für alle FinTS-Anbieter."
+
+#. module: account_statement_import_online_fints
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.res_config_settings_view_form
+msgid "Registration number of the FinTS product, for all FinTS providers"
+msgstr "Registrierungsnummer des FinTS-Produkts, für alle FinTS-Anbieter"
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_provider_form
@@ -485,6 +497,14 @@ msgstr "PIN entfernen"
 #: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
 msgid "Set the FinTS product ID of provider %s first."
 msgstr "Setzen Sie zuerst die FinTS-Produkt-ID von Anbieter %s."
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid ""
+"Set the FinTS product registration number in the settings of the accounting "
+"first."
+msgstr "Setzen Sie zuerst die FinTS-Produktregistrierungsnummer in den Einstellungen der Buchhaltung."
 
 #. module: account_statement_import_online_fints
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__signature

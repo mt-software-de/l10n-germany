@@ -30,6 +30,8 @@ from .fints_client import FinTS3PinTanClient
 
 _logger = logging.getLogger(__name__)
 
+# System parameter of the FinTS product registration number
+PRODUCT_REGISTRATION_KEY = "account_statement_import_online_fints.product_registration"
 # Key of the transactions fetched during a pull in the cache of the cursor
 PULL_CACHE_KEY = "account_statement_import_online_fints.pull"
 # Key of the transactions fetched before a pull, e.g. after a TAN, by provider
@@ -67,11 +69,6 @@ class OnlineBankStatementProvider(models.Model):
         string="Customer ID",
         help="Only needed if your bank uses a customer ID that differs "
         "from the login name.",
-    )
-    fints_product_id = fields.Char(
-        string="FinTS Product ID",
-        help="Registration number of the FinTS product, assigned for free by "
-        "Die Deutsche Kreditwirtschaft (https://www.fints.org).",
     )
     fints_tan_mechanism = fields.Char(
         string="TAN Method",
@@ -355,9 +352,15 @@ class OnlineBankStatementProvider(models.Model):
 
     def _fints_get_client(self):
         self.ensure_one()
-        if not self.fints_product_id:
+        product_registration = (
+            self.env["ir.config_parameter"].sudo().get_param(PRODUCT_REGISTRATION_KEY)
+        )
+        if not product_registration:
             raise UserError(
-                self.env._("Set the FinTS product ID of provider %s first.", self.name)
+                self.env._(
+                    "Set the FinTS product registration number in the settings "
+                    "of the accounting first."
+                )
             )
         pin = self._fints_get_pin()
         client_data = None
@@ -376,7 +379,7 @@ class OnlineBankStatementProvider(models.Model):
             pin,
             self.api_base,
             customer_id=self.fints_customer_id or None,
-            product_id=self.fints_product_id,
+            product_id=product_registration,
             from_data=client_data,
         )
         if self.fints_tan_medium:
@@ -509,7 +512,8 @@ class OnlineBankStatementProvider(models.Model):
                     "- the login: some banks do not accept an alias via FinTS, "
                     "e.g. use the VR-NetKey\n"
                     "- the PIN\n"
-                    "- the FinTS product ID: a new one may not be activated yet",
+                    "- the FinTS product registration number in the settings: "
+                    "a new one may not be activated yet",
                     name=self.name,
                     error=error,
                 )
