@@ -41,7 +41,7 @@ class OnlineBankStatementPullWizard(models.TransientModel):
         """Pull, asking for a TAN if the bank asks for one"""
         self.ensure_one()
         try:
-            return self._fints_without_pin(
+            return self._fints_without_login_data(
                 getattr(
                     super(
                         OnlineBankStatementPullWizard,
@@ -80,7 +80,7 @@ class OnlineBankStatementPullWizard(models.TransientModel):
             "context": {
                 "active_model": self.env.context.get("active_model"),
                 "active_id": self.env.context.get("active_id"),
-                **self._fints_pin_context(),
+                **self._fints_login_context(),
             },
         }
 

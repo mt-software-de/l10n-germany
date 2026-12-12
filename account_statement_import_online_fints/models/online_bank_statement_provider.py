@@ -524,7 +524,7 @@ class OnlineBankStatementProvider(models.Model):
             "res_id": wizard.id,
             "view_mode": "form",
             "target": "new",
-            "context": Wizard._fints_pin_context(),
+            "context": Wizard._fints_login_context(),
         }
 
     def _fints_connected(self, client):

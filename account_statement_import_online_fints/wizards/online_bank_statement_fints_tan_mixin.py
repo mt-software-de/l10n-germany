@@ -42,13 +42,13 @@ class OnlineBankStatementFintsTanMixin(models.AbstractModel):
         self.fints_pin = self.env.context.get("fints_pin")
 
     @api.model
-    def _fints_pin_context(self):
+    def _fints_login_context(self):
         """Return the context passing on a PIN entered by the user"""
         pin = self.env.context.get("fints_pin")
         return {"fints_pin": pin} if pin else {}
 
     @api.model
-    def _fints_without_pin(self, action):
+    def _fints_without_login_data(self, action):
         """Return the action, without the PIN entered by the user. The web
         client passes the context of a button on to the action it returns,
         and keeps the context of a main action in the storage of the
