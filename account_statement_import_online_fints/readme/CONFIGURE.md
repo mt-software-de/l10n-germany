@@ -13,6 +13,9 @@ and set it in the configuration file of the Odoo server:
     [options]
     fints_encryption_key = <the generated key>
 
+or, without this option, in the environment variable
+`FINTS_ENCRYPTION_KEY` of the Odoo server.
+
 Keep the key apart from the backups of the database: a backup without
 the key does not reveal the PIN. To replace the key, put the new one
 first and keep the old one after it, comma separated, until the PIN is

@@ -1,6 +1,7 @@
 # Copyright 2026 Michael Tietz (MT Software) <mtietz@mt-software.de>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
+import os
 from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
@@ -979,8 +980,23 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         with self.assertRaisesRegex(UserError, "Enter the PIN"):
             self.provider._fints_get_client()
 
+    def test_encryption_key_environment(self):
+        """Without the option, the key is taken from the environment"""
+        with (
+            mock.patch.dict(config.options, {"fints_encryption_key": ""}),
+            mock.patch.dict(os.environ, {"FINTS_ENCRYPTION_KEY": self.key}),
+        ):
+            self.assertEqual(self.provider._fints_get_pin(), "secret pin")
+        other_key = Fernet.generate_key().decode()
+        with mock.patch.dict(os.environ, {"FINTS_ENCRYPTION_KEY": other_key}):
+            # The option comes first
+            self.assertEqual(self.provider._fints_get_pin(), "secret pin")
+
     def test_encryption_key_required(self):
-        with mock.patch.dict(config.options, {"fints_encryption_key": ""}):
+        with (
+            mock.patch.dict(config.options, {"fints_encryption_key": ""}),
+            mock.patch.dict(os.environ, {"FINTS_ENCRYPTION_KEY": ""}),
+        ):
             with self.assertRaisesRegex(UserError, "fints_encryption_key"):
                 self.provider.fints_pin = "other pin"
             with self.assertRaisesRegex(UserError, "fints_encryption_key"):

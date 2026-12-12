@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import logging
+import os
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -133,19 +134,20 @@ class OnlineBankStatementProvider(models.Model):
     @api.model
     def _fints_fernet(self):
         """Return the cipher of the secrets: the first key of the option
-        fints_encryption_key of the server configuration encrypts, all of them
+        fints_encryption_key of the server configuration, or else of the
+        environment variable FINTS_ENCRYPTION_KEY, encrypts, all of them
         decrypt, to replace a key"""
-        keys = [
-            key.strip()
-            for key in (config.get("fints_encryption_key") or "").split(",")
-            if key.strip()
-        ]
+        keys = config.get("fints_encryption_key") or os.environ.get(
+            "FINTS_ENCRYPTION_KEY"
+        )
+        keys = [key.strip() for key in (keys or "").split(",") if key.strip()]
         if not keys:
             raise UserError(
                 self.env._(
                     "FinTS stores the PIN and the connection encrypted: set the "
                     "option fints_encryption_key in the configuration file of the "
-                    "Odoo server first, see the configuration of the module."
+                    "Odoo server or the environment variable FINTS_ENCRYPTION_KEY "
+                    "first, see the configuration of the module."
                 )
             )
         try:
