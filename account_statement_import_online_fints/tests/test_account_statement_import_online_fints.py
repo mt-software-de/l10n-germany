@@ -420,9 +420,35 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         customer_line = lines.filtered(lambda line: line.amount == 100)
         self.assertEqual(customer_line.partner_name, "Some Customer")
         self.assertEqual(customer_line.account_number, "DE02120300000000202051")
+        self.assertEqual(customer_line.payment_ref, "Invoice INV/2026/0001")
         # Pulling the same period again does not duplicate the lines
         self._pull()
         self.assertEqual(self._statement_lines(), lines)
+
+    def test_camt_placeholders(self):
+        """A credit transfer without remittance information is labeled with
+        the additional entry information instead of placeholders"""
+        with file_open(
+            "account_statement_import_online_fints/tests/samples/camt052.xml", "rb"
+        ) as f:
+            camt = (
+                f.read()
+                .replace(
+                    b"<RmtInf><Ustrd>Invoice INV/2026/0001</Ustrd></RmtInf>",
+                    b"<Refs><EndToEndId>NOTPROVIDED</EndToEndId></Refs>",
+                )
+                .replace(
+                    b"</NtryDtls>",
+                    b"</NtryDtls><AddtlNtryInf>Gutschr. SEPA</AddtlNtryInf>",
+                )
+            )
+        lines = self.provider._fints_parse_camt([camt])
+        self.assertEqual(
+            [line["payment_ref"] for line in lines],
+            ["Gutschr. SEPA", "Account fee", "Account fee"],
+        )
+        self.assertFalse(any(line.get("ref") for line in lines))
+        self.assertEqual(lines[0]["partner_name"], "Some Customer")
 
     @freeze_time("2026-10-01 10:00:00")
     def test_pull_not_in_future(self):

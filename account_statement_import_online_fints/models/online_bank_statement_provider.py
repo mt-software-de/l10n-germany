@@ -641,11 +641,31 @@ class OnlineBankStatementProvider(models.Model):
         return parser.get_balance_amounts(ns, node)[1]
 
     def _fints_parse_camt(self, streams):
+        """Translate CAMT reports into statement line values. The entries are
+        parsed one by one, to complete their lines with the additional entry
+        information, e.g. "Gutschr. SEPA" for a credit transfer without
+        remittance information, which the parser only adds to the notes"""
         self.ensure_one()
         parser = self.env["account.statement.import.camt.parser"]
         lines = []
         for stream in streams:
-            __, __, statements = parser.parse(stream)
-            for statement in statements:
-                lines += statement["transactions"]
+            root = etree.fromstring(stream, parser=etree.XMLParser(recover=True))
+            ns = root.tag[1 : root.tag.index("}")]
+            parser.check_version(ns, root)
+            for report in root[0][1:]:
+                for entry in report.xpath("./ns:Ntry", namespaces={"ns": ns}):
+                    info = entry.findtext("ns:AddtlNtryInf", namespaces={"ns": ns})
+                    for line in parser.parse_entry(ns, entry):
+                        lines.append(self._fints_complete_camt_line(line, info))
         return lines
+
+    @api.model
+    def _fints_complete_camt_line(self, line, info):
+        """Drop the placeholders the parser or the bank use for a missing
+        reference or remittance information"""
+        if not self._fints_reference(line.get("ref")):
+            line.pop("ref", None)
+        payment_ref = self._fints_reference(line.get("payment_ref"))
+        if not payment_ref or payment_ref == "/":
+            line["payment_ref"] = (info or "").strip() or "/"
+        return line
