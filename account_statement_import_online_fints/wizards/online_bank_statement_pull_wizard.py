@@ -15,6 +15,7 @@ class OnlineBankStatementPullWizard(models.TransientModel):
     ]
 
     fints_ask_pin = fields.Boolean(compute="_compute_fints_ask_pin")
+    fints_ask_login = fields.Boolean(compute="_compute_fints_ask_pin")
     # The fetch paused for a TAN
     fints_action = fields.Char(readonly=True)
     fints_stage = fields.Char(readonly=True)
@@ -27,9 +28,9 @@ class OnlineBankStatementPullWizard(models.TransientModel):
             provider = self.env["online.bank.statement.provider"]
             if self.env.context.get("active_model"):
                 provider = wizard._get_provider()
-            wizard.fints_ask_pin = (
-                provider.service == "fints" and not provider.fints_pin_set
-            )
+            fints = provider.service == "fints"
+            wizard.fints_ask_pin = fints and not provider.fints_pin_set
+            wizard.fints_ask_login = fints and not provider.username
 
     def action_pull(self):
         return self._fints_pull("action_pull")

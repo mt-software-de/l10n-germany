@@ -31,9 +31,11 @@ To configure the provider:
 4.  Click on *Connect*. Confirm the access with a TAN or in your
     banking app, as asked by the wizard.
 
-To not store the PIN at all, leave it empty: *Connect* and *Pull Online
-Bank Statement* then ask for it and use it only for that connection or
-pull, and the statements are not pulled automatically.
+To not store the PIN or the login at all, leave it empty: *Connect* and
+*Pull Online Bank Statement* then ask for it and use it only for that
+connection or pull, and the statements are not pulled automatically.
+Always enter the same login: the confirmation of the access by the bank
+belongs to it.
 
 Only administrators can set the PIN, nobody can read it again. If others
 than administrators change the bank code, the server URL, the login or

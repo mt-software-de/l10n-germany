@@ -7,10 +7,23 @@
         <field name="model">online.bank.statement.fints.pin</field>
         <field name="arch" type="xml">
             <form>
-                <p>The PIN is not stored, it is only used for this connection.</p>
+                <p
+                >The login data is not stored, it is only used for this connection.</p>
                 <group>
                     <field name="provider_id" readonly="1" />
-                    <field name="fints_pin" password="True" required="1" />
+                    <field name="fints_ask_pin" invisible="1" />
+                    <field name="fints_ask_login" invisible="1" />
+                    <field
+                        name="fints_login"
+                        invisible="not fints_ask_login"
+                        required="fints_ask_login"
+                    />
+                    <field
+                        name="fints_pin"
+                        password="True"
+                        invisible="not fints_ask_pin"
+                        required="fints_ask_pin"
+                    />
                 </group>
                 <footer>
                     <button
@@ -18,7 +31,7 @@
                         type="object"
                         string="Connect"
                         class="btn-primary"
-                        context="{'fints_pin': fints_pin}"
+                        context="{'fints_pin': fints_pin, 'fints_login': fints_login}"
                     />
                     <button string="Cancel" special="cancel" class="btn-secondary" />
                 </footer>

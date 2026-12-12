@@ -36,24 +36,36 @@ class OnlineBankStatementFintsTanMixin(models.AbstractModel):
     # Never stored: the buttons pass it in their context, from which it is
     # shown again when the dialog is reopened, e.g. to enter a TAN.
     fints_pin = fields.Char(string="PIN", compute="_compute_fints_pin", readonly=False)
+    # The login of a provider without a stored login, passed on the same way
+    fints_login = fields.Char(
+        string="Login", compute="_compute_fints_login", readonly=False
+    )
 
     @api.depends_context("fints_pin")
     def _compute_fints_pin(self):
         self.fints_pin = self.env.context.get("fints_pin")
 
+    @api.depends_context("fints_login")
+    def _compute_fints_login(self):
+        self.fints_login = self.env.context.get("fints_login")
+
     @api.model
     def _fints_login_context(self):
-        """Return the context passing on a PIN entered by the user"""
-        pin = self.env.context.get("fints_pin")
-        return {"fints_pin": pin} if pin else {}
+        """Return the context passing on the PIN and the login entered by the
+        user"""
+        return {
+            key: self.env.context[key]
+            for key in ("fints_pin", "fints_login")
+            if self.env.context.get(key)
+        }
 
     @api.model
     def _fints_without_login_data(self, action):
-        """Return the action, without the PIN entered by the user. The web
+        """Return the action, without the PIN and login entered by the user. The web
         client passes the context of a button on to the action it returns,
         and keeps the context of a main action in the storage of the
         browser: the action is opened by a notification instead."""
-        if not self.env.context.get("fints_pin") or action.get("type") not in (
+        if not self._fints_login_context() or action.get("type") not in (
             "ir.actions.act_window",
             "ir.actions.act_url",
         ):

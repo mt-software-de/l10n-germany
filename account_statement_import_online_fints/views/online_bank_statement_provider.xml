@@ -46,8 +46,8 @@
                     <field
                         name="username"
                         string="Login"
-                        required="service == 'fints'"
                         readonly="fints_state != 'disconnected'"
+                        help="Leave it empty to enter it on each manual pull, the statements are then not pulled automatically."
                     />
                     <field
                         name="fints_customer_id"

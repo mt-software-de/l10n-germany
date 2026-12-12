@@ -59,6 +59,7 @@ class FakeClient:
 
     def __init__(self, *args, **kwargs):
         self.bank.pins.append(args[2])
+        self.bank.logins_used.append(args[1])
         self.from_data = kwargs.get("from_data")
         self.selected_tan_medium = None
         # The selected TAN method is restored from the stored client data
@@ -206,6 +207,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             login_error=None,
             mt940_more_days="",
             pins=[],
+            logins_used=[],
         )
         FakeClient.bank = self.bank
         self.sleep = mock.Mock()
@@ -753,6 +755,47 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self.assertEqual(set(self.bank.pins), {"typed pin"})
         self.assertFalse(self.provider.fints_pin_set)
         self._assert_pin_not_stored("typed pin")
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_manual_mode_login(self):
+        """Without a stored login, the statements are only pulled manually,
+        with the login entered in the pull dialog and passed on to the TAN
+        step"""
+        self.provider.action_fints_connect()
+        self.provider.username = False
+        self.bank.logins = 0
+        self._pull(scheduled=True)
+        self.assertEqual(self.bank.logins, 0)
+        wizard = self._pull_wizard()
+        self.assertTrue(wizard.fints_ask_login)
+        self.assertFalse(wizard.fints_ask_pin)
+        with self.assertRaisesRegex(UserError, "Enter the login"):
+            wizard.action_pull()
+        self.bank.transactions_tan = True
+        action = wizard.with_context(fints_login="typed login").action_pull()
+        self.assertEqual(action["context"]["fints_login"], "typed login")
+        wizard = wizard.with_context(**action["context"])
+        self.assertEqual(wizard.fints_login, "typed login")
+        action = wizard.action_fints_confirm()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(len(self._statement_lines()), 3)
+        self.assertEqual(self.bank.logins_used[-2:], ["typed login", "typed login"])
+        self.assertFalse(self.provider.username)
+
+    def test_manual_mode_connect_login(self):
+        """Without a stored login, connecting asks for it"""
+        self.provider.username = False
+        action = self.provider.action_fints_connect()
+        wizard = self.env[action["res_model"]].browse(action["res_id"])
+        self.assertTrue(wizard.fints_ask_login)
+        self.assertFalse(wizard.fints_ask_pin)
+        with self.assertRaisesRegex(UserError, "Enter the login"):
+            wizard.action_connect()
+        action = wizard.with_context(fints_login="typed login").action_connect()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(self.provider.fints_state, "connected")
+        self.assertEqual(self.bank.logins_used, ["typed login"])
+        self.assertEqual(self.bank.pins, ["secret pin"])
 
     def test_end_bootstrap_mode(self):
         """python-fints raises FinTSSCARequiredError only out of its bootstrap

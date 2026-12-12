@@ -172,6 +172,18 @@ class OnlineBankStatementProvider(models.Model):
         except InvalidToken:
             return None
 
+    def _fints_get_login(self):
+        """Return the login entered by the user, or else the stored one"""
+        self.ensure_one()
+        login = self.env.context.get("fints_login") or self.username
+        if not login:
+            raise UserError(
+                self.env._(
+                    "Enter the login of provider %s, it is not stored.", self.name
+                )
+            )
+        return login
+
     def _fints_get_pin(self):
         """Return the PIN entered by the user, or else the stored one"""
         self.ensure_one()
@@ -271,9 +283,11 @@ class OnlineBankStatementProvider(models.Model):
         of a pull are fetched at once, with one login (and confirmation)
         instead of one per period"""
         if self.env.context.get("scheduled"):
-            # Without a stored PIN, the statements are only pulled manually
+            # Without a stored PIN and login, the statements are only pulled
+            # manually
             self = self.filtered(
-                lambda provider: provider.service != "fints" or provider.fints_pin_set
+                lambda provider: provider.service != "fints"
+                or (provider.fints_pin_set and provider.username)
             )
         cache = self.env.cr.cache
         previous = cache.get(_PULL_CACHE)
@@ -336,7 +350,7 @@ class OnlineBankStatementProvider(models.Model):
                 )
         client = self._fints_get_client_class()(
             self.fints_blz,
-            self.username,
+            self._fints_get_login(),
             pin,
             self.api_base,
             customer_id=self.fints_customer_id or None,
@@ -444,7 +458,9 @@ class OnlineBankStatementProvider(models.Model):
     def action_fints_connect(self):
         """Connect to the bank, confirming the access with a TAN if needed"""
         self.ensure_one()
-        if not self.env.context.get("fints_pin") and not self.fints_pin_set:
+        if not (self.env.context.get("fints_pin") or self.fints_pin_set) or not (
+            self.env.context.get("fints_login") or self.username
+        ):
             return self._fints_ask_pin()
         client = self._fints_get_client()
         try:
@@ -626,8 +642,10 @@ class OnlineBankStatementProvider(models.Model):
                 if self._fints_ask_tan(response):
                     dialog_data = client.pause_dialog()
         except (FinTSClientPINError, FinTSClientTemporaryAuthError) as error:
-            # A PIN entered by the user is not tried again automatically
-            if not self.env.context.get("fints_pin"):
+            # A PIN or login entered by the user is not tried again
+            # automatically
+            ctx = self.env.context
+            if not (ctx.get("fints_pin") or ctx.get("fints_login")):
                 self._fints_login_rejected()
             raise FinTSAccessError(
                 self.env._(
