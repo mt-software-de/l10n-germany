@@ -33,7 +33,12 @@ another one than the automatically selected method, set its code as *TAN
 Method* and connect again.
 
 Check also the configuration of `account_statement_import_online` for
-the schedule of the pulls.
+the schedule of the pulls. FinTS only knows dates: each pull logs in and
+fetches the transactions of whole days again, the ones already imported
+are skipped. A pull covering several statement periods, e.g. over
+midnight or after missed pulls, logs in only once for all of them. The
+default schedule pulls every hour; every few hours, e.g. every 4 hours,
+is enough for most needs and logs in less often.
 
 Some banks ask to confirm every access in their banking app. For them,
 set *Wait for App Confirmation* to the minutes a pull waits for the

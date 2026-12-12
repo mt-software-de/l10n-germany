@@ -113,7 +113,7 @@ class FakeClient:
         with file_open(
             "account_statement_import_online_fints/tests/samples/mt940.sta"
         ) as f:
-            return mt940_to_array(f.read())
+            return mt940_to_array(f.read() + self.bank.mt940_more_days)
 
     def get_transactions_xml(self, account, start_date, end_date):
         assert not self.bank.mt940
@@ -194,6 +194,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             mechanism=None,
             logins=0,
             login_error=None,
+            mt940_more_days="",
         )
         FakeClient.bank = self.bank
         self.sleep = mock.Mock()
@@ -406,13 +407,9 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self._pull()
         self.assertEqual(
             self.bank.fetched,
-            [
-                (IBAN, datetime(2026, 10, 1).date(), datetime(2026, 10, 1).date()),
-                (IBAN, datetime(2026, 10, 2).date(), datetime(2026, 10, 2).date()),
-            ],
+            [(IBAN, datetime(2026, 10, 1).date(), datetime(2026, 10, 2).date())],
         )
         lines = self._statement_lines()
-        # The sample is returned for each day, but only fits the first one
         self.assertEqual(len(lines), 3)
         self.assertEqual(sorted(lines.mapped("amount")), [-4.9, -4.9, 100.0])
         self.assertEqual(len(set(lines.mapped("unique_import_id"))), 3)
@@ -470,10 +467,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self._pull()
         self.assertEqual(
             self.bank.fetched,
-            [
-                (IBAN, datetime(2026, 10, 1).date(), datetime(2026, 10, 1).date()),
-                (IBAN, datetime(2026, 10, 2).date(), datetime(2026, 10, 2).date()),
-            ],
+            [(IBAN, datetime(2026, 10, 1).date(), datetime(2026, 10, 2).date())],
         )
 
     @freeze_time("2026-10-02 10:00:00")
@@ -805,6 +799,47 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             [(IBAN, datetime(2026, 10, 1).date(), datetime(2026, 10, 1).date())],
         )
         self.assertEqual(len(self._statement_lines()), 3)
+
+    @freeze_time("2026-10-03 10:00:00")
+    def test_pull_several_days(self):
+        """The statement periods of a pull are fetched at once, with one login,
+        each statement gets the lines and balances of its day"""
+        self.provider.action_fints_connect()
+        self.bank.fetched.clear()
+        self.bank.logins = 0
+        self.bank.mt940_more_days = (
+            "\n:20:STARTUMS\n:25:37040044/0532013000\n:28C:0\n"
+            ":60F:C261002EUR1090,20\n"
+            ":61:2610021002CR10,00NTRFNONREF\n:86:166?00SEPA-GUTSCHRIFT?20Rent\n"
+            ":62F:C261002EUR1100,20\n-"
+        )
+        self.provider._pull(datetime(2026, 9, 30, 22), datetime(2026, 10, 2, 22))
+        self.assertEqual(
+            self.bank.fetched,
+            [(IBAN, datetime(2026, 10, 1).date(), datetime(2026, 10, 2).date())],
+        )
+        self.assertEqual(self.bank.logins, 1)
+        statements = self._statement_lines().statement_id.sorted("name")
+        self.assertEqual(
+            statements.mapped("name"), ["FINTS/2026-10-01", "FINTS/2026-10-02"]
+        )
+        self._assert_balances(statements[0], 1000.0, 1090.2)
+        self._assert_balances(statements[1], 1090.2, 1100.2)
+        self.assertEqual(statements[1].line_ids.payment_ref, "Rent")
+        # The next pull fetches again
+        self.provider._pull(datetime(2026, 10, 1, 22), datetime(2026, 10, 2, 22))
+        self.assertEqual(len(self.bank.fetched), 2)
+        self.assertEqual(len(self._statement_lines()), 4)
+
+    @freeze_time("2026-10-03 10:00:00")
+    def test_pull_several_days_debug(self):
+        """The debug pull shows the fetched transactions once"""
+        self.provider.action_fints_connect()
+        data = self.provider.with_context(
+            account_statement_online_import_debug=True
+        )._pull(datetime(2026, 9, 30, 22), datetime(2026, 10, 2, 22))
+        self.assertEqual(len(data[0]), 3)
+        self.assertEqual(data[2:], [[], {}])
 
     def test_mt940_balances_several_days(self):
         """The bank reports the balances per day, the opening balance of the
