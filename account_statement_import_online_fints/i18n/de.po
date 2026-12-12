@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Odoo Server 18.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 08:21+0000\n"
-"PO-Revision-Date: 2026-12-12 08:21+0000\n"
+"POT-Creation-Date: 2026-12-12 10:59+0000\n"
+"PO-Revision-Date: 2026-12-12 10:59+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
 "MIME-Version: 1.0\n"
@@ -32,17 +32,24 @@ msgid "Bank Reference"
 msgstr "Bankreferenz"
 
 #. module: account_statement_import_online_fints
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_pin_form
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_tan_form
 msgid "Cancel"
 msgstr "Abbrechen"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__challenge
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__challenge
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__challenge
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__challenge
 msgid "Challenge"
 msgstr "Challenge"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__challenge_image
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__challenge_image
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__challenge_image
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__challenge_image
 msgid "Challenge Image"
 msgstr "Challenge-Bild"
 
@@ -55,12 +62,14 @@ msgstr "Code des zu verwendenden TAN-Verfahrens (Sicherheitsfunktion), siehe die
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_tan_form
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_pull_wizard_form
 msgid "Confirm"
 msgstr "Bestätigen"
 
 #. module: account_statement_import_online_fints
 #. odoo-python
 #: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+#: code:addons/account_statement_import_online_fints/wizards/online_bank_statement_pull_wizard.py:0
 msgid "Confirm Bank Access"
 msgstr "Bankzugriff bestätigen"
 
@@ -75,9 +84,21 @@ msgid "Confirmation Required"
 msgstr "Bestätigung erforderlich"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model,name:account_statement_import_online_fints.model_online_bank_statement_fints_tan_mixin
+msgid "Confirmation of a FinTS dialog"
+msgstr "Bestätigung eines FinTS-Dialogs"
+
+#. module: account_statement_import_online_fints
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_pin_form
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_provider_form
 msgid "Connect"
 msgstr "Verbinden"
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid "Connect to the Bank"
+msgstr "Mit der Bank verbinden"
 
 #. module: account_statement_import_online_fints
 #: model:ir.model.fields.selection,name:account_statement_import_online_fints.selection__online_bank_statement_provider__fints_state__connected
@@ -91,11 +112,13 @@ msgid "Connected to the bank."
 msgstr "Mit der Bank verbunden."
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__create_uid
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__create_uid
 msgid "Created by"
 msgstr "Erstellt von"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__create_date
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__create_date
 msgid "Created on"
 msgstr "Erstellt am"
@@ -112,12 +135,18 @@ msgid "Customer ID"
 msgstr "Kunden-ID"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__decoupled
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__decoupled
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__decoupled
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__decoupled
 msgid "Decoupled"
 msgstr "Entkoppelt"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__dialog_data
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__dialog_data
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__dialog_data
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__dialog_data
 msgid "Dialog Data"
 msgstr "Dialogdaten"
 
@@ -127,15 +156,39 @@ msgid "Disconnect"
 msgstr "Trennen"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__display_name
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__display_name
 msgid "Display Name"
 msgstr "Anzeigename"
 
 #. module: account_statement_import_online_fints
 #. odoo-python
+#: code:addons/account_statement_import_online_fints/wizards/online_bank_statement_fints_tan_mixin.py:0
+msgid "Done."
+msgstr "Erledigt."
+
+#. module: account_statement_import_online_fints
+#. odoo-python
 #: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
 msgid "End to End Reference"
 msgstr "Ende-zu-Ende-Referenz"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model,name:account_statement_import_online_fints.model_online_bank_statement_fints_pin
+msgid "Enter the PIN of a FinTS provider to connect it"
+msgstr "PIN eines FinTS-Anbieters eingeben, um ihn zu verbinden"
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid "Enter the PIN of provider %s, it is not stored."
+msgstr "Geben Sie die PIN von Anbieter %s ein, sie ist nicht gespeichert."
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/wizards/online_bank_statement_fints_pin.py:0
+msgid "Enter the PIN."
+msgstr "Geben Sie die PIN ein."
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_provider_form
@@ -158,9 +211,48 @@ msgid "FinTS Server URL"
 msgstr "FinTS-Server-URL"
 
 #. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid ""
+"FinTS stores the PIN and the connection encrypted: set the option "
+"fints_encryption_key in the configuration file of the Odoo server first, see"
+" the configuration of the module."
+msgstr "FinTS speichert die PIN und die Verbindung verschlüsselt: setzen Sie zuerst die Option fints_encryption_key in der Konfigurationsdatei des Odoo-Servers, siehe die Konfiguration des Moduls."
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__fints_action
+msgid "Fints Action"
+msgstr "FinTS-Aktion"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__fints_ask_pin
+msgid "Fints Ask Pin"
+msgstr "FinTS-PIN abfragen"
+
+#. module: account_statement_import_online_fints
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_client_data
 msgid "Fints Client Data"
 msgstr "FinTS-Clientdaten"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__fints_end_date
+msgid "Fints End Date"
+msgstr "FinTS-Enddatum"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_pin_encrypted
+msgid "Fints Pin Encrypted"
+msgstr "FinTS-PIN verschlüsselt"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__fints_stage
+msgid "Fints Stage"
+msgstr "FinTS-Schritt"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__fints_start_date
+msgid "Fints Start Date"
+msgstr "FinTS-Startdatum"
 
 #. module: account_statement_import_online_fints
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_tan_segment_types
@@ -168,7 +260,10 @@ msgid "Fints Tan Segment Types"
 msgstr "FinTS-TAN-Segmenttypen"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__challenge_hhduc
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__challenge_hhduc
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__challenge_hhduc
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__challenge_hhduc
 msgid "Flicker Code"
 msgstr "Flickercode"
 
@@ -182,10 +277,12 @@ msgstr "Für Banken, die jeden Zugriff in der Banking-App bestätigen lassen: Ze
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_tan_form
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_pull_wizard_form
 msgid "I Confirmed in the App"
 msgstr "Ich habe in der App bestätigt"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__id
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__id
 msgid "ID"
 msgstr "ID"
@@ -204,11 +301,13 @@ msgid ""
 msgstr "Journal %s ruft seine Kontoauszüge über FinTS ab, 'Fehlende Import-IDs erzeugen' muss aktiviert bleiben."
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__write_uid
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__write_uid
 msgid "Last Updated by"
 msgstr "Zuletzt aktualisiert von"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__write_date
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__write_date
 msgid "Last Updated on"
 msgstr "Zuletzt aktualisiert am"
@@ -253,6 +352,12 @@ msgid "Online Bank Statement Pull Wizard"
 msgstr "Online-Kontoauszugsabruf Assistent"
 
 #. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid "Only administrators can remove the PIN."
+msgstr "Nur Administratoren können die PIN entfernen."
+
+#. module: account_statement_import_online_fints
 #: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_provider__fints_customer_id
 msgid ""
 "Only needed if your bank uses a customer ID that differs from the login "
@@ -260,12 +365,24 @@ msgid ""
 msgstr "Nur nötig, wenn Ihre Bank eine Kunden-ID verwendet, die vom Anmeldenamen abweicht."
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__fints_pin
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__fints_pin
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__fints_pin
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_pin
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__fints_pin
 msgid "PIN"
 msgstr "PIN"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_pin_set
+msgid "PIN Stored"
+msgstr "PIN gespeichert"
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__pending
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__pending
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__pending
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__pending
 msgid "Pending"
 msgstr "Ausstehend"
 
@@ -276,6 +393,7 @@ msgid "Posting Text"
 msgstr "Buchungstext"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__provider_id
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__provider_id
 msgid "Provider"
 msgstr "Anbieter"
@@ -327,18 +445,36 @@ msgid ""
 msgstr "Registrierungsnummer des FinTS-Produkts, kostenlos vergeben von der Deutschen Kreditwirtschaft (https://www.fints.org)."
 
 #. module: account_statement_import_online_fints
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_provider_form
+msgid "Remove PIN"
+msgstr "PIN entfernen"
+
+#. module: account_statement_import_online_fints
 #. odoo-python
 #: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
 msgid "Set the FinTS product ID of provider %s first."
 msgstr "Setzen Sie zuerst die FinTS-Produkt-ID von Anbieter %s."
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__signature
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__signature
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__signature
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__signature
 msgid "Signature"
 msgstr "Signatur"
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_provider__fints_pin
+msgid ""
+"Stored encrypted, it can not be read again. Leave it empty to enter it on "
+"each manual pull, the statements are then not pulled automatically."
+msgstr "Wird verschlüsselt gespeichert und kann nicht wieder gelesen werden. Leer lassen, um sie bei jedem manuellen Abruf einzugeben, die Kontoauszüge werden dann nicht automatisch abgerufen."
+
+#. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__tan
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__tan
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__tan
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__tan
 msgid "TAN"
 msgstr "TAN"
 
@@ -360,9 +496,36 @@ msgid ""
 msgstr "Wird aus der IBAN des Journals übernommen. Ändern Sie sie, wenn die Bankleitzahl abweicht, z. B. nach einer Fusion der Bank."
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_pin__tan_data
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan__tan_data
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__tan_data
+#: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__tan_data
 msgid "Tan Data"
 msgstr "TAN-Daten"
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid ""
+"The PIN can not be decrypted with the key of the server configuration, an "
+"administrator has to set it again."
+msgstr "Die PIN kann mit dem Schlüssel der Serverkonfiguration nicht entschlüsselt werden, ein Administrator muss sie erneut setzen."
+
+#. module: account_statement_import_online_fints
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_pin_form
+msgid "The PIN is not stored, it is only used for this connection."
+msgstr "Die PIN wird nicht gespeichert, sie wird nur für diese Verbindung verwendet."
+
+#. module: account_statement_import_online_fints
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_pull_wizard_form
+msgid "The PIN is not stored, it is only used for this pull."
+msgstr "Die PIN wird nicht gespeichert, sie wird nur für diesen Abruf verwendet."
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid "The PIN of provider %s can not be decrypted, set it again."
+msgstr "Die PIN von Anbieter %s kann nicht entschlüsselt werden, setzen Sie sie erneut."
 
 #. module: account_statement_import_online_fints
 #. odoo-python
@@ -424,17 +587,22 @@ msgstr "Die Bank hat die Anmeldung abgelehnt, z. B. weil die PIN geändert wurde
 #. module: account_statement_import_online_fints
 #. odoo-python
 #: code:addons/account_statement_import_online_fints/wizards/online_bank_statement_fints_tan.py:0
+#: code:addons/account_statement_import_online_fints/wizards/online_bank_statement_fints_tan_mixin.py:0
 msgid ""
 "The confirmation data of provider %s is invalid, click on 'Connect' again."
 msgstr "Die Bestätigungsdaten von Anbieter %s sind ungültig, klicken Sie erneut auf 'Verbinden'."
 
 #. module: account_statement_import_online_fints
+#: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_fints_pin__pending
 #: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_fints_tan__pending
+#: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_fints_tan_mixin__pending
+#: model:ir.model.fields,help:account_statement_import_online_fints.field_online_bank_statement_pull_wizard__pending
 msgid "The confirmation in the banking app is still pending."
 msgstr "Die Bestätigung in der Banking-App steht noch aus."
 
 #. module: account_statement_import_online_fints
 #: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_fints_tan_form
+#: model_terms:ir.ui.view,arch_db:account_statement_import_online_fints.online_bank_statement_pull_wizard_form
 msgid ""
 "The confirmation is still pending, confirm the access in your banking app "
 "first."
@@ -447,6 +615,13 @@ msgid ""
 "The connection to the bank was changed, an administrator has to set the PIN "
 "again."
 msgstr "Die Verbindung zur Bank wurde geändert, ein Administrator muss die PIN erneut setzen."
+
+#. module: account_statement_import_online_fints
+#. odoo-python
+#: code:addons/account_statement_import_online_fints/models/online_bank_statement_provider.py:0
+msgid ""
+"The option fints_encryption_key of the server configuration is invalid: %s"
+msgstr "Die Option fints_encryption_key der Serverkonfiguration ist ungültig: %s"
 
 #. module: account_statement_import_online_fints
 #: model:ir.model.fields,field_description:account_statement_import_online_fints.field_online_bank_statement_provider__fints_confirmation_timeout
