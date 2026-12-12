@@ -7,7 +7,11 @@ from decimal import Decimal
 from time import monotonic, sleep
 
 from fints.client import NeedTANResponse
-from fints.exceptions import FinTSSCARequiredError
+from fints.exceptions import (
+    FinTSClientPINError,
+    FinTSClientTemporaryAuthError,
+    FinTSSCARequiredError,
+)
 from lxml import etree
 from stdnum import iban
 
@@ -323,6 +327,21 @@ class OnlineBankStatementProvider(models.Model):
                 subtype_xmlid="mail.mt_comment",
             )
 
+    def _fints_login_rejected(self):
+        """Stop the pulls after the bank rejected the PIN or locked the
+        access, trying again would lock it (for longer)"""
+        self.ensure_one()
+        self.fints_state = "disconnected"
+        self.message_post(
+            body=self.env._(
+                "The bank rejected the login, e.g. because the PIN was changed, "
+                "or locked the access. No statements are pulled until the PIN "
+                "is corrected and the provider connected again, as further "
+                "tries could lock the online access."
+            ),
+            subtype_xmlid="mail.mt_comment",
+        )
+
     def _fints_obtain_statement_data(self, date_since, date_until):
         """Translate the transactions booked from date_since until date_until
         (exclusive) into statement line values"""
@@ -361,6 +380,15 @@ class OnlineBankStatementProvider(models.Model):
                             client, account, start_date, end_date
                         ),
                     )
+        except (FinTSClientPINError, FinTSClientTemporaryAuthError) as error:
+            self._fints_login_rejected()
+            raise FinTSAccessError(
+                self.env._(
+                    "The bank rejected the login of provider %(name)s: %(error)s",
+                    name=self.name,
+                    error=error,
+                )
+            ) from error
         except FinTSSCARequiredError:
             # Some banks ask for the confirmation of the access by rejecting
             # a command instead of asking for a TAN

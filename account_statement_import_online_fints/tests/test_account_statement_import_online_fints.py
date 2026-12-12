@@ -7,7 +7,11 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock
 
-from fints.exceptions import FinTSSCARequiredError
+from fints.exceptions import (
+    FinTSClientPINError,
+    FinTSClientTemporaryAuthError,
+    FinTSSCARequiredError,
+)
 from fints.utils import mt940_to_array
 from freezegun import freeze_time
 
@@ -86,6 +90,9 @@ class FakeClient:
 
     def __enter__(self):
         self.bank.mechanism = self.selected_security_function
+        self.bank.logins += 1
+        if self.bank.login_error:
+            raise self.bank.login_error
         if self.bank.confirmations:
             self.init_tan_response = FakeTANResponse(decoupled=True)
 
@@ -185,6 +192,8 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             max_polls=3,
             auto_mechanism="940",
             mechanism=None,
+            logins=0,
+            login_error=None,
         )
         FakeClient.bank = self.bank
         self.sleep = mock.Mock()
@@ -437,6 +446,40 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self._pull(scheduled=True)
         self.assertEqual(self.provider.fints_state, "tan_required")
         self.assertFalse(self._statement_lines())
+
+    @freeze_time("2026-10-02 10:00:00")
+    @mute_logger(
+        "odoo.addons.account_statement_import_online.models."
+        "online_bank_statement_provider"
+    )
+    def test_pull_login_rejected(self):
+        """After the bank rejected the PIN, it is not contacted again, further
+        tries would lock the online access"""
+        for error in (
+            FinTSClientPINError("PIN wrong?"),
+            FinTSClientTemporaryAuthError("Account is temporarily locked."),
+        ):
+            self.provider.action_fints_connect()
+            self.bank.login_error = error
+            self.bank.logins = 0
+            old_messages = self.provider.message_ids
+            self._pull(scheduled=True)
+            self.assertEqual(self.provider.fints_state, "disconnected")
+            self.assertTrue(
+                (self.provider.message_ids - old_messages).filtered(
+                    lambda m: "rejected the login" in m.body
+                )
+            )
+            self._pull(scheduled=True)
+            self.assertEqual(self.bank.logins, 1)
+            # A manual pull keeps the state too
+            self.bank.login_error = None
+            self.provider.action_fints_connect()
+            self.bank.login_error = error
+            action = self._pull_wizard().action_pull()
+            self.assertIn("rejected the login", action["params"]["message"])
+            self.assertEqual(self.provider.fints_state, "disconnected")
+            self.bank.login_error = None
 
     def _pull_wizard(self):
         return (
