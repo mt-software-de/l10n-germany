@@ -549,10 +549,8 @@ class OnlineBankStatementProvider(models.Model):
         purpose = " ".join(
             filter(None, [data.get("purpose"), data.get("additional_purpose")])
         )
-        end_to_end_reference = self._fints_mt940_reference(
-            data.get("end_to_end_reference")
-        )
-        ref = end_to_end_reference or self._fints_mt940_reference(
+        end_to_end_reference = self._fints_reference(data.get("end_to_end_reference"))
+        ref = end_to_end_reference or self._fints_reference(
             data.get("customer_reference")
         )
         narration = {
@@ -581,7 +579,7 @@ class OnlineBankStatementProvider(models.Model):
         }
 
     @api.model
-    def _fints_mt940_reference(self, reference):
+    def _fints_reference(self, reference):
         """Return the reference, or None if it is only made of placeholders
         (e.g. "NONREF" sent twice on separate lines)"""
         placeholders = {"NOTPROVIDED", "NONREF"}
