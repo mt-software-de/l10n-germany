@@ -8,6 +8,7 @@
         <field name="arch" type="xml">
             <form>
                 <field name="decoupled" invisible="1" />
+                <field name="fints_pin" invisible="1" />
                 <div class="alert alert-warning" role="alert" invisible="not pending">
                     The confirmation is still pending, confirm the access in your banking app first.
                 </div>
@@ -29,6 +30,7 @@
                         string="Confirm"
                         class="btn-primary"
                         invisible="decoupled"
+                        context="{'fints_pin': fints_pin}"
                     />
                     <button
                         name="action_confirm"
@@ -36,6 +38,7 @@
                         string="I Confirmed in the App"
                         class="btn-primary"
                         invisible="not decoupled"
+                        context="{'fints_pin': fints_pin}"
                     />
                     <button string="Cancel" special="cancel" class="btn-secondary" />
                 </footer>

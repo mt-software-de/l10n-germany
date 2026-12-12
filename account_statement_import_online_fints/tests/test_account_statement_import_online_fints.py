@@ -18,7 +18,7 @@ from freezegun import freeze_time
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import common
-from odoo.tools import config, file_open, mute_logger
+from odoo.tools import SQL, config, file_open, mute_logger
 
 _module = "odoo.addons.account_statement_import_online_fints"
 _provider_module = _module + ".models.online_bank_statement_provider"
@@ -648,6 +648,112 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         with self.assertRaisesRegex(UserError, "invalid"):
             wizard.with_context(**action["context"]).action_fints_confirm()
 
+    def _assert_pin_not_stored(self, pin):
+        self.env.flush_all()
+        for table in (
+            "online_bank_statement_provider",
+            "online_bank_statement_pull_wizard",
+            "online_bank_statement_fints_tan",
+            "online_bank_statement_fints_pin",
+        ):
+            self.env.cr.execute(
+                SQL("SELECT row_to_json(t)::text FROM %s t", SQL.identifier(table))
+            )
+            for (row,) in self.env.cr.fetchall():
+                self.assertNotIn(pin, row)
+
+    @freeze_time("2026-10-02 10:00:00")
+    @mute_logger(
+        "odoo.addons.account_statement_import_online.models."
+        "online_bank_statement_provider"
+    )
+    def test_manual_mode_pull(self):
+        """Without a stored PIN, the statements are only pulled manually, with
+        the PIN entered in the pull dialog, which is never stored"""
+        self.provider.action_fints_connect()
+        self.provider.action_fints_remove_pin()
+        self.bank.logins = 0
+        self._pull(scheduled=True)
+        self.assertEqual(self.bank.logins, 0)
+        self.assertFalse(self._statement_lines())
+        wizard = self._pull_wizard()
+        self.assertTrue(wizard.fints_ask_pin)
+        with self.assertRaisesRegex(UserError, "Enter the PIN"):
+            wizard.action_pull()
+        # A wrong PIN does not disconnect the provider, it is not tried again
+        self.bank.login_error = FinTSClientPINError("PIN wrong?")
+        action = wizard.with_context(fints_pin="wrong pin").action_pull()
+        self.assertIn("rejected the login", action["params"]["message"])
+        self.assertEqual(self.provider.fints_state, "connected")
+        self.bank.login_error = None
+        # The web client saves the dialog with the PIN, then passes it in the
+        # context of the button
+        wizard = (
+            self.env["online.bank.statement.pull.wizard"]
+            .with_context(active_model=self.provider._name, active_id=self.provider.id)
+            .create(
+                {
+                    "date_since": datetime(2026, 10, 1, 8),
+                    "date_until": datetime(2026, 10, 2, 8),
+                    "fints_pin": "typed pin",
+                }
+            )
+        )
+        action = wizard.with_context(fints_pin="typed pin").action_pull()
+        # The list of statements is opened by a notification, without the PIN
+        # of the button in its context
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(
+            action["params"]["next"]["res_model"], "account.bank.statement"
+        )
+        self.assertEqual(len(self._statement_lines()), 3)
+        self.assertEqual(self.bank.pins[-1], "typed pin")
+        self._assert_pin_not_stored("typed pin")
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_manual_mode_pull_tan(self):
+        """The PIN entered in the pull dialog is passed on to the TAN step"""
+        self.provider.action_fints_connect()
+        self.provider.action_fints_remove_pin()
+        self.bank.transactions_tan = True
+        wizard = self._pull_wizard().with_context(fints_pin="typed pin")
+        action = wizard.action_pull()
+        self.assertEqual(action["context"]["fints_pin"], "typed pin")
+        wizard = wizard.with_context(**action["context"])
+        self.assertEqual(wizard.fints_pin, "typed pin")
+        action = wizard.action_fints_confirm()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(len(self._statement_lines()), 3)
+        self.assertEqual(self.bank.pins[-2:], ["typed pin", "typed pin"])
+        self._assert_pin_not_stored("typed pin")
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_manual_mode_connect(self):
+        """Without a stored PIN, connecting asks for it and passes it on to the
+        TAN step"""
+        self.provider.action_fints_remove_pin()
+        action = self.provider.action_fints_connect()
+        self.assertEqual(action["res_model"], "online.bank.statement.fints.pin")
+        wizard = self.env[action["res_model"]].browse(action["res_id"])
+        with self.assertRaisesRegex(UserError, "Enter the PIN"):
+            wizard.action_connect()
+        self.bank.confirmations = 1
+        action = wizard.with_context(fints_pin="typed pin").action_connect()
+        self.assertEqual(action["res_model"], "online.bank.statement.fints.tan")
+        self.assertEqual(action["context"], {"fints_pin": "typed pin"})
+        tan_wizard = (
+            self.env[action["res_model"]]
+            .browse(action["res_id"])
+            .with_context(**action["context"])
+        )
+        self.assertEqual(tan_wizard.fints_pin, "typed pin")
+        action = tan_wizard.action_confirm()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(self.provider.fints_state, "connected")
+        self.assertEqual(set(self.bank.pins), {"typed pin"})
+        self.assertFalse(self.provider.fints_pin_set)
+        self._assert_pin_not_stored("typed pin")
+
     def test_end_bootstrap_mode(self):
         """python-fints raises FinTSSCARequiredError only out of its bootstrap
         mode, which it only ends in get_tan_media()"""
@@ -827,7 +933,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self.assertEqual(self.provider._fints_get_pin(), "new pin")
         self.provider.action_fints_remove_pin()
         self.assertFalse(self.provider.fints_pin_set)
-        with self.assertRaisesRegex(UserError, "Set the PIN"):
+        with self.assertRaisesRegex(UserError, "Enter the PIN"):
             self.provider._fints_get_client()
 
     def test_encryption_key_required(self):

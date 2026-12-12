@@ -1,7 +1,7 @@
 # Copyright 2026 Michael Tietz (MT Software) <mtietz@mt-software.de>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-from odoo import fields, models
+from odoo import api, fields, models
 
 from ..exceptions import FinTSAccessError, FinTSTanRequest
 from ..models.online_bank_statement_provider import PREFETCHED_CACHE
@@ -14,11 +14,22 @@ class OnlineBankStatementPullWizard(models.TransientModel):
         "online.bank.statement.fints.tan.mixin",
     ]
 
+    fints_ask_pin = fields.Boolean(compute="_compute_fints_ask_pin")
     # The fetch paused for a TAN
     fints_action = fields.Char(readonly=True)
     fints_stage = fields.Char(readonly=True)
     fints_start_date = fields.Date(readonly=True)
     fints_end_date = fields.Date(readonly=True)
+
+    @api.depends_context("active_model", "active_id")
+    def _compute_fints_ask_pin(self):
+        for wizard in self:
+            provider = self.env["online.bank.statement.provider"]
+            if self.env.context.get("active_model"):
+                provider = wizard._get_provider()
+            wizard.fints_ask_pin = (
+                provider.service == "fints" and not provider.fints_pin_set
+            )
 
     def action_pull(self):
         return self._fints_pull("action_pull")
@@ -30,13 +41,15 @@ class OnlineBankStatementPullWizard(models.TransientModel):
         """Pull, asking for a TAN if the bank asks for one"""
         self.ensure_one()
         try:
-            return getattr(
-                super(
-                    OnlineBankStatementPullWizard,
-                    self.with_context(fints_interactive=True),
-                ),
-                action,
-            )()
+            return self._fints_without_pin(
+                getattr(
+                    super(
+                        OnlineBankStatementPullWizard,
+                        self.with_context(fints_interactive=True),
+                    ),
+                    action,
+                )()
+            )
         except FinTSTanRequest as request:
             return self._fints_show_tan_request(action, request)
         except FinTSAccessError as error:
@@ -67,6 +80,7 @@ class OnlineBankStatementPullWizard(models.TransientModel):
             "context": {
                 "active_model": self.env.context.get("active_model"),
                 "active_id": self.env.context.get("active_id"),
+                **self._fints_pin_context(),
             },
         }
 

@@ -32,6 +32,41 @@ class OnlineBankStatementFintsTanMixin(models.AbstractModel):
         readonly=True,
         help="The confirmation in the banking app is still pending.",
     )
+    # The PIN of a provider without a stored PIN, entered for this dialog.
+    # Never stored: the buttons pass it in their context, from which it is
+    # shown again when the dialog is reopened, e.g. to enter a TAN.
+    fints_pin = fields.Char(string="PIN", compute="_compute_fints_pin", readonly=False)
+
+    @api.depends_context("fints_pin")
+    def _compute_fints_pin(self):
+        self.fints_pin = self.env.context.get("fints_pin")
+
+    @api.model
+    def _fints_pin_context(self):
+        """Return the context passing on a PIN entered by the user"""
+        pin = self.env.context.get("fints_pin")
+        return {"fints_pin": pin} if pin else {}
+
+    @api.model
+    def _fints_without_pin(self, action):
+        """Return the action, without the PIN entered by the user. The web
+        client passes the context of a button on to the action it returns,
+        and keeps the context of a main action in the storage of the
+        browser: the action is opened by a notification instead."""
+        if not self.env.context.get("fints_pin") or action.get("type") not in (
+            "ir.actions.act_window",
+            "ir.actions.act_url",
+        ):
+            return action
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "type": "success",
+                "message": self.env._("Done."),
+                "next": action,
+            },
+        }
 
     @api.model
     def _get_signature(self, provider, dialog_data, tan_data):

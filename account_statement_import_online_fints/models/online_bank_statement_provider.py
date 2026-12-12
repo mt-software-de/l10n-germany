@@ -45,7 +45,9 @@ class OnlineBankStatementProvider(models.Model):
         compute="_compute_fints_pin",
         inverse="_inverse_fints_pin",
         groups="base.group_system",
-        help="Stored encrypted, it can not be read again.",
+        help="Stored encrypted, it can not be read again. Leave it empty to "
+        "enter it on each manual pull, the statements are then not pulled "
+        "automatically.",
     )
     fints_pin_encrypted = fields.Char(copy=False, groups="base.group_system")
     fints_pin_set = fields.Boolean(
@@ -171,10 +173,15 @@ class OnlineBankStatementProvider(models.Model):
             return None
 
     def _fints_get_pin(self):
+        """Return the PIN entered by the user, or else the stored one"""
         self.ensure_one()
+        if self.env.context.get("fints_pin"):
+            return self.env.context["fints_pin"]
         token = self.sudo().fints_pin_encrypted
         if not token:
-            raise UserError(self.env._("Set the PIN of provider %s first.", self.name))
+            raise UserError(
+                self.env._("Enter the PIN of provider %s, it is not stored.", self.name)
+            )
         pin = self._fints_decrypt(token)
         if pin is None:
             self.action_fints_disconnect()
@@ -263,6 +270,11 @@ class OnlineBankStatementProvider(models.Model):
         """FinTS only knows dates: the transactions of all the statement periods
         of a pull are fetched at once, with one login (and confirmation)
         instead of one per period"""
+        if self.env.context.get("scheduled"):
+            # Without a stored PIN, the statements are only pulled manually
+            self = self.filtered(
+                lambda provider: provider.service != "fints" or provider.fints_pin_set
+            )
         cache = self.env.cr.cache
         previous = cache.get(_PULL_CACHE)
         cache[_PULL_CACHE] = {
@@ -432,6 +444,8 @@ class OnlineBankStatementProvider(models.Model):
     def action_fints_connect(self):
         """Connect to the bank, confirming the access with a TAN if needed"""
         self.ensure_one()
+        if not self.env.context.get("fints_pin") and not self.fints_pin_set:
+            return self._fints_ask_pin()
         client = self._fints_get_client()
         try:
             self._fints_select_tan_mechanism(client)
@@ -466,6 +480,21 @@ class OnlineBankStatementProvider(models.Model):
             return self._fints_request_tan(client, response, dialog_data)
         return self._fints_connected(client)
 
+    def _fints_ask_pin(self):
+        """Ask for the PIN, which is not stored"""
+        self.ensure_one()
+        wizard = self.env["online.bank.statement.fints.pin"].create(
+            {"provider_id": self.id}
+        )
+        return {
+            "type": "ir.actions.act_window",
+            "name": self.env._("Connect to the Bank"),
+            "res_model": wizard._name,
+            "res_id": wizard.id,
+            "view_mode": "form",
+            "target": "new",
+        }
+
     def action_fints_disconnect(self):
         """Forget the FinTS client state, e.g. to change the login"""
         self.write(
@@ -495,6 +524,7 @@ class OnlineBankStatementProvider(models.Model):
             "res_id": wizard.id,
             "view_mode": "form",
             "target": "new",
+            "context": Wizard._fints_pin_context(),
         }
 
     def _fints_connected(self, client):
@@ -596,7 +626,9 @@ class OnlineBankStatementProvider(models.Model):
                 if self._fints_ask_tan(response):
                     dialog_data = client.pause_dialog()
         except (FinTSClientPINError, FinTSClientTemporaryAuthError) as error:
-            self._fints_login_rejected()
+            # A PIN entered by the user is not tried again automatically
+            if not self.env.context.get("fints_pin"):
+                self._fints_login_rejected()
             raise FinTSAccessError(
                 self.env._(
                     "The bank rejected the login of provider %(name)s: %(error)s",

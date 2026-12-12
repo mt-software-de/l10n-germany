@@ -18,6 +18,7 @@
     "data": [
         "security/ir.model.access.csv",
         "wizards/online_bank_statement_fints_tan.xml",
+        "wizards/online_bank_statement_fints_pin.xml",
         "wizards/online_bank_statement_pull_wizard.xml",
         "views/account_journal.xml",
         "views/online_bank_statement_provider.xml",

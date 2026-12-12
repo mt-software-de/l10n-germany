@@ -16,6 +16,15 @@
             <xpath expr="//group[@name='main']" position="after">
                 <field name="tan_data" invisible="1" />
                 <field name="decoupled" invisible="1" />
+                <field name="fints_ask_pin" invisible="1" />
+                <group invisible="not fints_ask_pin or tan_data">
+                    <field
+                        name="fints_pin"
+                        password="True"
+                        required="fints_ask_pin and not tan_data"
+                        help="The PIN is not stored, it is only used for this pull."
+                    />
+                </group>
                 <div invisible="not tan_data">
                     <div
                         class="alert alert-warning"
@@ -39,9 +48,11 @@
             </xpath>
             <xpath expr="//button[@name='action_pull']" position="attributes">
                 <attribute name="invisible">tan_data</attribute>
+                <attribute name="context">{'fints_pin': fints_pin}</attribute>
             </xpath>
             <xpath expr="//button[@name='action_debug']" position="attributes">
                 <attribute name="invisible">tan_data</attribute>
+                <attribute name="context">{'fints_pin': fints_pin}</attribute>
             </xpath>
             <xpath expr="//button[@name='action_pull']" position="before">
                 <button
@@ -50,6 +61,7 @@
                     string="Confirm"
                     class="btn-primary"
                     invisible="not tan_data or decoupled"
+                    context="{'fints_pin': fints_pin}"
                 />
                 <button
                     name="action_fints_confirm"
@@ -57,6 +69,7 @@
                     string="I Confirmed in the App"
                     class="btn-primary"
                     invisible="not tan_data or not decoupled"
+                    context="{'fints_pin': fints_pin}"
                 />
             </xpath>
         </field>
