@@ -10,3 +10,7 @@ authentication) from time to time, usually every 90 or 180 days, some
 banks on every access. The confirmation is done in Odoo with a TAN or,
 for decoupled methods, in the banking app. In between, the statements
 are pulled automatically.
+
+The PIN is stored encrypted with a key of the server configuration. To
+not store it at all, it can be entered on each manual pull instead, the
+statements are then only pulled manually.

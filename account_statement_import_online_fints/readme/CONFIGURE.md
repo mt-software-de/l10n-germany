@@ -1,9 +1,3 @@
-FinTS requires a product registration number, which Die Deutsche
-Kreditwirtschaft assigns for free at
-<https://www.fints.org/de/hersteller/produktregistrierung>.
-Set it once for all providers in *Invoicing \> Configuration \>
-Settings*, section *Bank & Cash*, field *FinTS*.
-
 The PIN and the state of the FinTS connection, including the account
 numbers and names provided by the bank, are stored encrypted. Generate a
 key once:
@@ -16,25 +10,29 @@ and set it in the configuration file of the Odoo server:
     fints_encryption_key = <the generated key>
 
 or, without this option, in the environment variable
-`FINTS_ENCRYPTION_KEY` of the Odoo server.
+`FINTS_ENCRYPTION_KEY` of the Odoo server. Keep the key apart from the
+backups of the database: a backup without the key does not reveal the
+PIN. To replace the key, put the new one first and keep the old one
+after it, comma separated, until the PIN is set again. Without the old
+key, the PIN has to be set again and the provider connected again.
 
-Keep the key apart from the backups of the database: a backup without
-the key does not reveal the PIN. To replace the key, put the new one
-first and keep the old one after it, comma separated, until the PIN is
-set again. Without the old key, the PIN has to be set again and the
-provider connected again.
+FinTS requires a product registration number, which Die Deutsche
+Kreditwirtschaft assigns for free at
+<https://www.fints.org/de/hersteller/produktregistrierung>. Set it once
+for all providers in *Invoicing \> Configuration \> Settings*, section
+*Bank & Cash*, field *FinTS*.
 
-To configure the provider:
+To configure a provider:
 
 1.  Go to *Invoicing \> Configuration \> Journals* and open the bank
     journal, its bank account must be set.
 2.  Set *Bank Feeds* to *Online* and select *FinTS* as provider.
 3.  As administrator, open the provider and fill in the FinTS server
-    URL of your bank, your login and your PIN. The
-    bank code (BLZ) is taken from the IBAN, change it if it differs,
-    e.g. after a merger of the bank.
+    URL of your bank, your login and your PIN. The bank code (BLZ) is
+    taken from the IBAN, change it if it differs, e.g. after a merger
+    of the bank.
 4.  Click on *Connect*. Confirm the access with a TAN or in your
-    banking app, as asked by the wizard.
+    banking app, as asked by the dialog.
 
 To not store the PIN or the login at all, leave it empty: *Connect* and
 *Pull Online Bank Statement* then ask for it and use it only for that
@@ -42,12 +40,13 @@ connection or pull, and the statements are not pulled automatically.
 Always enter the same login: the confirmation of the access by the bank
 belongs to it.
 
-Only administrators can set the PIN, nobody can read it again. If others
-than administrators change the bank code, the server URL, the login or
-the customer ID, the PIN is removed and the provider is disconnected, so
-that the PIN can not be sent to another server. Do not run the server
-with the log level `debug_rpc` in production, it logs the requests with
-their values.
+Only administrators can set the PIN, nobody can read it again. *Remove
+PIN* deletes it, e.g. to switch to entering it on each pull. If users
+other than administrators change the bank code, the server URL, the
+login or the customer ID, the PIN is removed and the provider is
+disconnected, so that the PIN can not be sent to another server. Do not
+run the server with the log level `debug_rpc` in production, it logs
+the requests with their values.
 
 The transactions provided via FinTS carry no unique identifier.
 Selecting FinTS as provider therefore enables *Generate Missing Import
@@ -70,7 +69,7 @@ is enough for most needs and logs in less often.
 Some banks ask to confirm every access in their banking app. For them,
 set *Wait for App Confirmation* to the minutes a pull waits for the
 confirmation, and schedule the pulls when you can confirm them, e.g.
-once a day.
+once a day, or do not store the PIN and pull manually.
 
 While waiting, the pull keeps an Odoo worker busy. With multiple workers,
 Odoo stops a scheduled pull after `limit_time_real_cron` seconds (by
