@@ -4,7 +4,7 @@
 from odoo import api, fields, models
 
 from ..exceptions import FinTSAccessError, FinTSTanRequest
-from ..models.online_bank_statement_provider import PREFETCHED_CACHE
+from ..models.online_bank_statement_provider import PREFETCHED_CACHE_KEY
 
 
 class OnlineBankStatementPullWizard(models.TransientModel):
@@ -106,7 +106,7 @@ class OnlineBankStatementPullWizard(models.TransientModel):
             return self._fints_show_tan_request(self.fints_action, request, pending)
         except FinTSAccessError as error:
             return self._fints_access_notification(error)
-        self.env.cr.cache[PREFETCHED_CACHE] = {provider.id: data}
+        self.env.cr.cache[PREFETCHED_CACHE_KEY] = {provider.id: data}
         return getattr(self, self.fints_action)()
 
     def _fints_access_notification(self, error):

@@ -30,9 +30,9 @@ from .fints_client import FinTS3PinTanClient
 _logger = logging.getLogger(__name__)
 
 # Key of the transactions fetched during a pull in the cache of the cursor
-_PULL_CACHE = "account_statement_import_online_fints.pull"
+PULL_CACHE_KEY = "account_statement_import_online_fints.pull"
 # Key of the transactions fetched before a pull, e.g. after a TAN, by provider
-PREFETCHED_CACHE = "account_statement_import_online_fints.prefetched"
+PREFETCHED_CACHE_KEY = "account_statement_import_online_fints.prefetched"
 
 
 class OnlineBankStatementProvider(models.Model):
@@ -292,15 +292,15 @@ class OnlineBankStatementProvider(models.Model):
                 or (provider.fints_pin_set and provider.username)
             )
         cache = self.env.cr.cache
-        previous = cache.get(_PULL_CACHE)
-        cache[_PULL_CACHE] = {
+        previous = cache.get(PULL_CACHE_KEY)
+        cache[PULL_CACHE_KEY] = {
             "until": date_until,
-            "data": cache.pop(PREFETCHED_CACHE, None) or {},
+            "data": cache.pop(PREFETCHED_CACHE_KEY, None) or {},
         }
         try:
             return super()._pull(date_since, date_until)
         finally:
-            cache[_PULL_CACHE] = previous
+            cache[PULL_CACHE_KEY] = previous
 
     def _obtain_statement_data(self, date_since, date_until):
         self.ensure_one()
@@ -313,7 +313,7 @@ class OnlineBankStatementProvider(models.Model):
         period until its end. The base module takes each period's lines and
         corrects its balances for the lines out of the period."""
         self.ensure_one()
-        pull = self.env.cr.cache.get(_PULL_CACHE)
+        pull = self.env.cr.cache.get(PULL_CACHE_KEY)
         if not pull:
             return self._fints_fetch_statement_data(date_since, date_until)
         if self.id not in pull["data"]:
