@@ -227,6 +227,16 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             datetime(2026, 10, 1, 8), datetime(2026, 10, 2, 8)
         )
 
+    def _assert_not_scheduled(self):
+        """The scheduled pull does not find the provider: it does not contact
+        the bank and leaves the schedule alone"""
+        self.provider.next_run = datetime(2026, 10, 2, 8)
+        logins = self.bank.logins
+        self.env["online.bank.statement.provider"]._scheduled_pull()
+        self.assertEqual(self.bank.logins, logins)
+        self.assertEqual(self.provider.next_run, datetime(2026, 10, 2, 8))
+        self.assertFalse(self.provider.last_successful_run)
+
     def _assert_balances(self, statement, balance_start, balance_end_real):
         self.assertEqual(len(statement), 1)
         self.assertAlmostEqual(statement.balance_start, balance_start)
@@ -675,9 +685,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         the PIN entered in the pull dialog, which is never stored"""
         self.provider.action_fints_connect()
         self.provider.action_fints_remove_pin()
-        self.bank.logins = 0
-        self._pull(scheduled=True)
-        self.assertEqual(self.bank.logins, 0)
+        self._assert_not_scheduled()
         self.assertFalse(self._statement_lines())
         wizard = self._pull_wizard()
         self.assertTrue(wizard.fints_ask_pin)
@@ -764,9 +772,7 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         step"""
         self.provider.action_fints_connect()
         self.provider.username = False
-        self.bank.logins = 0
-        self._pull(scheduled=True)
-        self.assertEqual(self.bank.logins, 0)
+        self._assert_not_scheduled()
         wizard = self._pull_wizard()
         self.assertTrue(wizard.fints_ask_login)
         self.assertFalse(wizard.fints_ask_pin)
@@ -782,6 +788,18 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
         self.assertEqual(len(self._statement_lines()), 3)
         self.assertEqual(self.bank.logins_used[-2:], ["typed login", "typed login"])
         self.assertFalse(self.provider.username)
+
+    @freeze_time("2026-10-02 10:00:00")
+    def test_scheduled_pull(self):
+        """With a stored PIN and login, the scheduled pull pulls the
+        statements"""
+        self.provider.action_fints_connect()
+        self.provider.next_run = datetime(2026, 10, 2, 8)
+        logins = self.bank.logins
+        self.env["online.bank.statement.provider"]._scheduled_pull()
+        self.assertEqual(self.bank.logins, logins + 1)
+        self.assertTrue(self.provider.last_successful_run)
+        self.assertGreater(self.provider.next_run, datetime(2026, 10, 2, 9))
 
     def test_manual_mode_connect_login(self):
         """Without a stored login, connecting asks for it"""

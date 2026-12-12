@@ -22,6 +22,7 @@ from stdnum import iban
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.osv import expression
 from odoo.tools import config
 
 from ..exceptions import FinTSAccessError, FinTSTanRequest
@@ -280,17 +281,36 @@ class OnlineBankStatementProvider(models.Model):
     def _get_available_services(self):
         return super()._get_available_services() + [("fints", "FinTS")]
 
+    @api.model
+    def _scheduled_pull(self):
+        return super(
+            OnlineBankStatementProvider,
+            self.with_context(fints_scheduled_pull=True),
+        )._scheduled_pull()
+
+    @api.model
+    def _search(self, domain, *args, **kwargs):
+        if self.env.context.get("fints_scheduled_pull"):
+            # Without a stored PIN and login, the statements are only pulled
+            # manually: the scheduled pull does not even find the provider
+            domain = expression.AND(
+                [
+                    domain,
+                    [
+                        "|",
+                        ("service", "!=", "fints"),
+                        "&",
+                        ("fints_pin_encrypted", "!=", False),
+                        ("username", "!=", False),
+                    ],
+                ]
+            )
+        return super()._search(domain, *args, **kwargs)
+
     def _pull(self, date_since, date_until):
         """FinTS only knows dates: the transactions of all the statement periods
         of a pull are fetched at once, with one login (and confirmation)
         instead of one per period"""
-        if self.env.context.get("scheduled"):
-            # Without a stored PIN and login, the statements are only pulled
-            # manually
-            self = self.filtered(
-                lambda provider: provider.service != "fints"
-                or (provider.fints_pin_set and provider.username)
-            )
         cache = self.env.cr.cache
         previous = cache.get(PULL_CACHE_KEY)
         cache[PULL_CACHE_KEY] = {
