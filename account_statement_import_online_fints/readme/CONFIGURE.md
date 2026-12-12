@@ -45,8 +45,9 @@ PIN* deletes it, e.g. to switch to entering it on each pull. If users
 other than administrators change the bank code, the server URL, the
 login or the customer ID, the PIN is removed and the provider is
 disconnected, so that the PIN can not be sent to another server. Do not
-run the server with the log level `debug_rpc` in production, it logs
-the requests with their values.
+enable the debug log of python-fints (logger `fints`) in production: it
+logs the messages exchanged with the bank, including the transactions
+and the TAN, only the PIN is masked.
 
 The transactions provided via FinTS carry no unique identifier.
 Selecting FinTS as provider therefore enables *Generate Missing Import
