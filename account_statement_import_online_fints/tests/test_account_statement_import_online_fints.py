@@ -244,6 +244,22 @@ class TestAccountStatementImportOnlineFints(common.TransactionCase):
             [(IBAN, datetime(2026, 10, 2).date(), datetime(2026, 10, 2).date())],
         )
 
+    @mute_logger(_provider_module)
+    def test_connect_error(self):
+        """python-fints hides the error of the bank, e.g. for a BIC entered
+        as bank code, the usual causes are shown"""
+        with mock.patch.object(
+            FakeClient,
+            "fetch_tan_mechanisms",
+            side_effect=ValueError("Could not find system_id"),
+        ):
+            with self.assertRaisesRegex(UserError, "system_id(.|\n)*not the BIC"):
+                self.provider.action_fints_connect()
+        self.bank.login_error = FinTSClientPINError("PIN wrong?")
+        with self.assertRaisesRegex(UserError, "PIN wrong"):
+            self.provider.action_fints_connect()
+        self.assertEqual(self.provider.fints_state, "disconnected")
+
     def test_connect_confirm_transactions_access(self):
         """Some banks only ask for the confirmation when fetching the
         transactions, the connection asks for it"""

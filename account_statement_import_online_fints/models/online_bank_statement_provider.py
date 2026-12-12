@@ -1,15 +1,18 @@
 # Copyright 2026 Michael Tietz (MT Software) <mtietz@mt-software.de>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
+import logging
 from base64 import b64decode, b64encode
 from datetime import timedelta
 from decimal import Decimal
 from time import monotonic, sleep
 
+import requests
 from fints.client import NeedTANResponse
 from fints.exceptions import (
     FinTSClientPINError,
     FinTSClientTemporaryAuthError,
+    FinTSError,
     FinTSSCARequiredError,
 )
 from lxml import etree
@@ -20,6 +23,8 @@ from odoo.exceptions import UserError
 
 from ..exceptions import FinTSAccessError
 from .fints_client import FinTS3PinTanClient
+
+_logger = logging.getLogger(__name__)
 
 
 class OnlineBankStatementProvider(models.Model):
@@ -249,12 +254,35 @@ class OnlineBankStatementProvider(models.Model):
         """Connect to the bank, confirming the access with a TAN if needed"""
         self.ensure_one()
         client = self._fints_get_client()
-        self._fints_select_tan_mechanism(client)
-        self.message_subscribe(partner_ids=self.env.user.partner_id.ids)
-        with client:
-            response = client.init_tan_response or self._fints_continue_connect(client)
-            if response:
-                dialog_data = client.pause_dialog()
+        try:
+            self._fints_select_tan_mechanism(client)
+            self.message_subscribe(partner_ids=self.env.user.partner_id.ids)
+            with client:
+                response = client.init_tan_response or self._fints_continue_connect(
+                    client
+                )
+                if response:
+                    dialog_data = client.pause_dialog()
+        except (FinTSError, ValueError, requests.RequestException) as error:
+            # python-fints hides the error of the bank in some cases, e.g.
+            # "Could not find system_id" for a wrong bank code
+            _logger.warning(
+                "FinTS provider %s failed to connect", self.name, exc_info=True
+            )
+            raise UserError(
+                self.env._(
+                    "Provider %(name)s failed to connect to the bank: %(error)s\n\n"
+                    "Check:\n"
+                    "- the bank code: the 8 digits of the BLZ, not the BIC\n"
+                    "- the FinTS server URL of the bank\n"
+                    "- the login: some banks do not accept an alias via FinTS, "
+                    "e.g. use the VR-NetKey\n"
+                    "- the PIN\n"
+                    "- the FinTS product ID: a new one may not be activated yet",
+                    name=self.name,
+                    error=error,
+                )
+            ) from error
         if response:
             return self._fints_request_tan(client, response, dialog_data)
         return self._fints_connected(client)
