@@ -5,7 +5,7 @@ import base64
 import time
 from decimal import Decimal
 
-from fints.client import NeedTANResponse
+from fints.client import NeedTANResponse, NeedVOPResponse
 from fints.exceptions import (
     FinTSClientError,
     FinTSClientPINError,
@@ -17,15 +17,14 @@ from lxml import etree
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .fints_payment_client import VopResult
-
 # OCA pain versions the bank gets as SEPA descriptor
 PAIN_URN = "urn:iso:std:iso:20022:tech:xsd:"
 # Seconds a request waits for the confirmation in the banking app, polling
-# every FINTS_CONFIRMATION_INTERVAL seconds. The bank cancels the
-# confirmation if the dialog idles (Atruvia: 9941/3999 "Direktfreigabe
-# abgebrochen" after less than 2 minutes), so it has to be polled right
-# away. Below limit_time_real (120 s by default).
+# every FINTS_CONFIRMATION_INTERVAL seconds, unless the bank announces how
+# long to wait before a poll. The bank cancels the confirmation if the dialog
+# idles (Atruvia: 9941/3999 "Direktfreigabe abgebrochen" after less than 2
+# minutes), so it has to be polled right away. Below limit_time_real (120 s
+# by default).
 FINTS_CONFIRMATION_WAIT = 75
 FINTS_CONFIRMATION_INTERVAL = 3
 # Requested execution date of transfers which are not scheduled ("as soon as
@@ -108,16 +107,6 @@ class AccountPaymentOrder(models.Model):
                     provider.name,
                 )
             )
-        elif not (provider.fints_pin_set and provider.username):
-            # Payments are only sent with the stored login and PIN, the
-            # confirmation in the banking app or the TAN is asked for anyway
-            errors.append(
-                self.env._(
-                    "The login and the PIN of the FinTS provider %s are not "
-                    "stored, an administrator has to set them.",
-                    provider.name,
-                )
-            )
         if self.fints_state in ("confirmation", "done"):
             errors.append(self.env._("The order was already sent to the bank."))
         if any(payment.currency_id.name != "EUR" for payment in self.payment_ids):
@@ -176,62 +165,119 @@ class AccountPaymentOrder(models.Model):
         errors = self._fints_check()
         if errors:
             raise UserError("\n".join(errors))
+        if self.fints_state == "failed":
+            # Sent again: the failure of the last try is over
+            self.write({"fints_state": "none", "fints_message": False})
+        provider = self.fints_provider_id.sudo()
+        ctx = self.env.context
+        ask = {
+            "fints_ask_pin": not (ctx.get("fints_pin") or provider.fints_pin_set),
+            "fints_ask_login": not (ctx.get("fints_login") or provider.username),
+        }
+        if any(ask.values()):
+            # Without the stored PIN or login, they are entered for this order
+            # and passed on in the context until it is sent, never stored
+            Wizard = self.env["account.payment.order.fints.wizard"]
+            return Wizard._fints_create_login(self, provider, ask)._action_open()
+        client = provider._fints_get_client()
+        # The bank may ask for a TAN when the dialog starts, e.g. once the
+        # strong authentication of the access is due again
+        return self._fints_run(
+            provider,
+            client,
+            client,
+            lambda: self._fints_send_steps(client, client.init_tan_response),
+        )
+
+    def _fints_send_steps(self, client, init_response=None):
+        """Send the order in the open dialog, once its start is confirmed.
+
+        :param init_response: the TAN request of the start of the dialog, if
+            the bank asked for one
+        :return: the result of the last step, and whether the order was sent:
+            not while the start of the dialog is still to be confirmed
+        """
+        self.ensure_one()
+        if isinstance(init_response, NeedTANResponse):
+            init_response = self._fints_poll_confirmation(client, init_response)
+            if isinstance(init_response, NeedTANResponse):
+                return init_response, False
         provider = self.fints_provider_id.sudo()
         pain = self._fints_prepare_pain(self._fints_payment_file())
         count, control_sum = self._fints_pain_summary(pain)
-        client = provider._fints_get_client()
+        account = provider._fints_get_account(client.get_sepa_accounts())
+        # The bank checks the payees first (Verification of Payee): if all
+        # match, the order is executed right away and the bank asks for the
+        # confirmation, otherwise the result is returned (NeedVOPResponse)
+        result = client.sepa_transfer(
+            account,
+            pain.decode(),
+            multiple=count > 1,
+            control_sum=control_sum,
+            pain_descriptor=PAIN_URN + self.payment_method_id.pain_version,
+        )
+        return self._fints_poll_confirmation(client, result), True
+
+    def _fints_run(self, provider, client, dialog, steps):
+        """Run the steps in the dialog (the client, or a resumed dialog),
+        pause it if the user has to act, keep a failure on the order"""
+        self.ensure_one()
         try:
-            with client:
-                account = provider._fints_get_account(client.get_sepa_accounts())
-                command_seg = client.transfer_segment(
-                    account,
-                    pain,
-                    count > 1,
-                    control_sum,
-                    PAIN_URN + self.payment_method_id.pain_version,
-                )
-                result = client.check_transfer(command_seg)
-                if isinstance(result, VopResult) and result.is_match:
-                    # All payees match: execute right away, the bank asks for
-                    # the confirmation in the banking app
-                    result = client.execute_transfer(command_seg, result.vop_id)
-                    result = self._fints_poll_confirmation(client, result)
+            with dialog:
+                result, sent = steps()
                 dialog_data = None
-                if isinstance(result, VopResult | NeedTANResponse):
+                if isinstance(result, NeedVOPResponse | NeedTANResponse):
                     dialog_data = client.pause_dialog()
         except (FinTSClientPINError, FinTSClientTemporaryAuthError) as exc:
             # Do not try the rejected PIN again, e.g. in the scheduled pull of
-            # the statements, which could lock the online access
-            provider._fints_login_rejected()
+            # the statements, which could lock the online access. A PIN or
+            # login entered by the user is not tried again automatically.
+            ctx = self.env.context
+            if not (ctx.get("fints_pin") or ctx.get("fints_login")):
+                provider._fints_login_rejected()
             return self._fints_failed(str(exc))
         except (FinTSClientError, FinTSSCARequiredError) as exc:
             provider._fints_store_client(client)
             return self._fints_failed(str(exc))
         provider._fints_store_client(client)
-        return self._fints_next_step(provider, command_seg, result, dialog_data)
+        return self._fints_next_step(provider, sent, result, dialog_data)
 
     @api.model
     def _fints_poll_confirmation(self, client, response):
         """Poll the decoupled confirmation within the standing dialog, until
-        the bank answers or FINTS_CONFIRMATION_WAIT is over"""
-        polls = FINTS_CONFIRMATION_WAIT // FINTS_CONFIRMATION_INTERVAL
+        the bank answers or FINTS_CONFIRMATION_WAIT is over.
+
+        A bank announcing how long to wait before the first and the following
+        polls rejects an earlier one (9120 "Wartezeit vor erster Statusabfrage
+        nicht eingehalten"), which would fail an order the user still can
+        confirm in the app."""
+        mechanism = client.get_tan_mechanisms().get(client.get_current_tan_mechanism())
+        interval = (
+            getattr(mechanism, "wait_before_first_poll", None)
+            or FINTS_CONFIRMATION_INTERVAL
+        )
+        waited = 0
         while (
-            isinstance(response, NeedTANResponse) and response.decoupled and polls > 0
+            isinstance(response, NeedTANResponse)
+            and response.decoupled
+            and waited + interval <= FINTS_CONFIRMATION_WAIT
         ):
-            time.sleep(FINTS_CONFIRMATION_INTERVAL)
+            time.sleep(interval)
+            waited += interval
             response = client.send_tan(response, "")
-            polls -= 1
+            interval = (
+                getattr(mechanism, "wait_before_next_poll", None)
+                or FINTS_CONFIRMATION_INTERVAL
+            )
         return response
 
-    def _fints_next_step(self, provider, command_seg, result, dialog_data):
+    def _fints_next_step(self, provider, sent, result, dialog_data):
         """Ask the user for the next step, or finish the order"""
         self.ensure_one()
-        if isinstance(result, VopResult | NeedTANResponse):
+        if isinstance(result, NeedVOPResponse | NeedTANResponse):
             Wizard = self.env["account.payment.order.fints.wizard"]
-            wizard = Wizard._fints_create(
-                self, provider, command_seg, result, dialog_data
-            )
-            if isinstance(result, NeedTANResponse):
+            wizard = Wizard._fints_create(self, provider, sent, result, dialog_data)
+            if sent and isinstance(result, NeedTANResponse):
                 self.fints_state = "confirmation"
             return wizard._action_open()
         return self._fints_finish(result)
@@ -243,9 +289,10 @@ class AccountPaymentOrder(models.Model):
             f"{resp.code} {resp.text}" for resp in getattr(response, "responses", [])
         ]
         codes = {resp.code for resp in getattr(response, "responses", [])}
-        # 0020: order executed, 0900: confirmation accepted
+        # 0010: order accepted, 0020: order executed, 0900: confirmation
+        # accepted
         failed = any(code.startswith("9") for code in codes) or not (
-            codes & {"0020", "0900"}
+            codes & {"0010", "0020", "0900"}
         )
         if failed:
             return self._fints_failed(

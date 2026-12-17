@@ -8,6 +8,24 @@
         <field name="arch" type="xml">
             <form>
                 <field name="step" invisible="1" />
+                <field name="fints_ask_pin" invisible="1" />
+                <field name="fints_ask_login" invisible="1" />
+                <!-- Entered for the login step, passed on by the buttons of
+                     the further steps: the dialog needs them until the end -->
+                <group invisible="step != 'login'">
+                    <field
+                        name="fints_login"
+                        invisible="not fints_ask_login"
+                        required="step == 'login' and fints_ask_login"
+                    />
+                    <field
+                        name="fints_pin"
+                        password="True"
+                        invisible="not fints_ask_pin"
+                        required="step == 'login' and fints_ask_pin"
+                        help="The PIN is not stored, it is only used to send this order."
+                    />
+                </group>
                 <field name="decoupled" invisible="1" />
                 <field name="pending" invisible="1" />
                 <div invisible="step != 'vop'">
@@ -19,7 +37,10 @@
                     </div>
                     <field name="vop_result" nolabel="1" />
                 </div>
-                <div invisible="step != 'tan'">
+                <div invisible="step not in ('init', 'tan')">
+                    <p invisible="step != 'init'">
+                        The bank asks to confirm the access before the payments are sent.
+                    </p>
                     <div
                         class="alert alert-warning"
                         role="alert"
@@ -28,13 +49,29 @@
                         The confirmation is still pending, confirm the payments in your banking app first.
                     </div>
                     <field name="challenge" nolabel="1" />
-                    <group invisible="decoupled">
-                        <field name="tan" password="True" />
+                    <field
+                        name="challenge_image"
+                        widget="image"
+                        nolabel="1"
+                        invisible="not challenge_image"
+                    />
+                    <group>
+                        <field name="challenge_hhduc" invisible="not challenge_hhduc" />
+                        <field name="tan" invisible="decoupled" password="True" />
                     </group>
                 </div>
                 <footer>
                     <button
+                        name="action_send"
+                        type="object"
+                        string="Send"
+                        class="btn-primary"
+                        invisible="step != 'login'"
+                        context="{'fints_pin': fints_pin, 'fints_login': fints_login}"
+                    />
+                    <button
                         name="action_execute"
+                        context="{'fints_pin': fints_pin, 'fints_login': fints_login}"
                         type="object"
                         string="Execute Anyway"
                         class="btn-primary"
@@ -42,17 +79,19 @@
                     />
                     <button
                         name="action_confirm"
+                        context="{'fints_pin': fints_pin, 'fints_login': fints_login}"
                         type="object"
                         string="I Confirmed in the App"
                         class="btn-primary"
-                        invisible="step != 'tan' or not decoupled"
+                        invisible="step not in ('init', 'tan') or not decoupled"
                     />
                     <button
                         name="action_confirm"
+                        context="{'fints_pin': fints_pin, 'fints_login': fints_login}"
                         type="object"
                         string="Confirm"
                         class="btn-primary"
-                        invisible="step != 'tan' or decoupled"
+                        invisible="step not in ('init', 'tan') or decoupled"
                     />
                     <button
                         name="action_cancel"

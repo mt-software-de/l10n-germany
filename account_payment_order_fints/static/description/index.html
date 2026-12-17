@@ -386,14 +386,16 @@ If all names match, the payments are executed right away; otherwise
 the result is shown per payee, with the explanation of the bank, and
 the payments are only executed on request.</li>
 <li>The payments are confirmed once, in the banking app (decoupled) or
-with a TAN.</li>
+with a TAN. A bank which asks to confirm the access when the
+connection starts gets this confirmation first.</li>
+<li>Without a stored PIN or login, sending asks for it, and it is only
+used for this order.</li>
 <li>On success the order is set to <em>File Successfully Uploaded</em>.</li>
 </ul>
-<p>python-fints 4 has no VoP segments and python-fints 5 does not work with
-Odoo 18 (it requires lxml 6), so the VoP segments of python-fints 5
-(LGPL-3.0) are part of this module. The module also accepts the answer
-of the Volksbanks (Atruvia) to the status poll of a confirmation in the
-banking app, which comes without HITAN.</p>
+<p>The Verification of Payee, including the poll of its result, and the
+status poll of a confirmation in the banking app come from
+<a class="reference external" href="https://pypi.org/project/fints-oca/">fints-oca</a>, the fork of
+python-fints which <tt class="docutils literal">account_statement_import_online_fints</tt> uses.</p>
 <p><strong>Table of contents</strong></p>
 <div class="contents local topic" id="contents">
 <ul class="simple">
@@ -413,9 +415,9 @@ banking app, which comes without HITAN.</p>
 <h2><a class="toc-backref" href="#toc-entry-1">Configuration</a></h2>
 <ol class="arabic simple">
 <li>Connect the bank journal via FinTS
-(<tt class="docutils literal">account_statement_import_online_fints</tt>), with the login and the
-PIN stored on the provider: payments are not sent with a PIN entered
-on each pull.</li>
+(<tt class="docutils literal">account_statement_import_online_fints</tt>). Without the PIN or login
+stored on the provider, they are asked for when sending the payments,
+and not stored.</li>
 <li>Use a payment mode with the payment method <em>SEPA Credit Transfer to
 suppliers</em> (pain.001.001.09 for the Volksbanks) on that journal.</li>
 </ol>

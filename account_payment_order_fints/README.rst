@@ -43,14 +43,16 @@ via FinTS, with the bank connection of
   the result is shown per payee, with the explanation of the bank, and
   the payments are only executed on request.
 - The payments are confirmed once, in the banking app (decoupled) or
-  with a TAN.
+  with a TAN. A bank which asks to confirm the access when the
+  connection starts gets this confirmation first.
+- Without a stored PIN or login, sending asks for it, and it is only
+  used for this order.
 - On success the order is set to *File Successfully Uploaded*.
 
-python-fints 4 has no VoP segments and python-fints 5 does not work with
-Odoo 18 (it requires lxml 6), so the VoP segments of python-fints 5
-(LGPL-3.0) are part of this module. The module also accepts the answer
-of the Volksbanks (Atruvia) to the status poll of a confirmation in the
-banking app, which comes without HITAN.
+The Verification of Payee, including the poll of its result, and the
+status poll of a confirmation in the banking app come from
+`fints-oca <https://pypi.org/project/fints-oca/>`__, the fork of
+python-fints which ``account_statement_import_online_fints`` uses.
 
 **Table of contents**
 
@@ -61,9 +63,9 @@ Configuration
 =============
 
 1. Connect the bank journal via FinTS
-   (``account_statement_import_online_fints``), with the login and the
-   PIN stored on the provider: payments are not sent with a PIN entered
-   on each pull.
+   (``account_statement_import_online_fints``). Without the PIN or login
+   stored on the provider, they are asked for when sending the payments,
+   and not stored.
 2. Use a payment mode with the payment method *SEPA Credit Transfer to
    suppliers* (pain.001.001.09 for the Volksbanks) on that journal.
 

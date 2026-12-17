@@ -9,7 +9,8 @@
     "website": "https://github.com/OCA/l10n-germany",
     "author": "Agent ERP GmbH, Odoo Community Association (OCA)",
     "license": "AGPL-3",
-    "external_dependencies": {"python": ["fints>=4.2.4,<5"]},
+    "development_status": "Beta",
+    "external_dependencies": {"python": ["fints-oca>=5.0.1.4"]},
     "depends": [
         "account_banking_sepa_credit_transfer",
         "account_statement_import_online_fints",

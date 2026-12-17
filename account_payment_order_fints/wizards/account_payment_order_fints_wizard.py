@@ -2,31 +2,18 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from base64 import b64decode, b64encode
-from hashlib import sha256
 
-from fints.client import NeedRetryResponse, NeedTANResponse
-from fints.exceptions import (
-    FinTSClientError,
-    FinTSClientPINError,
-    FinTSClientTemporaryAuthError,
-    FinTSSCARequiredError,
-)
+from fints.client import NeedRetryResponse, NeedVOPResponse
+from fints.vop import VOP_MATCH
 from markupsafe import Markup, escape
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
-from odoo.tools.misc import consteq, hmac
-
-from ..models.fints_payment_client import (
-    VOP_MATCH,
-    VopResult,
-    segment_from_bytes,
-    segment_to_bytes,
-)
 
 
 class AccountPaymentOrderFintsWizard(models.TransientModel):
     _name = "account.payment.order.fints.wizard"
+    _inherit = "online.bank.statement.fints.tan.mixin"
     _description = "Send a payment order via FinTS"
 
     order_id = fields.Many2one(
@@ -38,52 +25,41 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
         ondelete="cascade",
     )
     step = fields.Selection(
-        selection=[("vop", "Verification of Payee"), ("tan", "Confirmation")],
+        selection=[
+            ("login", "Login"),
+            ("init", "Confirmation of the Access"),
+            ("vop", "Verification of Payee"),
+            ("tan", "Confirmation"),
+        ],
         required=True,
         readonly=True,
     )
-    # State of the paused FinTS dialog, the order sent to the bank, the VOP
-    # id and the TAN request. Restored with pickle by python-fints: only data
-    # signed by the server may be used, a user can write the wizard.
-    dialog_data = fields.Binary(attachment=False, required=True)
-    command_data = fields.Binary(attachment=False, required=True)
-    vop_id = fields.Binary(attachment=False)
-    tan_data = fields.Binary(attachment=False)
-    signature = fields.Char(readonly=True)
-    decoupled = fields.Boolean(readonly=True)
+    # The order sent to the bank and the VOP id, besides the paused dialog and
+    # the TAN request of the mixin: signed by the server as well
+    # Without the stored PIN or login, they are asked for first
+    fints_ask_pin = fields.Boolean(readonly=True)
+    fints_ask_login = fields.Boolean(readonly=True)
+    # The result of the Verification of Payee with the order, to execute it
+    # despite a mismatch
+    vop_data = fields.Binary(attachment=False)
     vop_result = fields.Html(readonly=True, sanitize=True)
-    challenge = fields.Html(readonly=True, sanitize=True)
-    tan = fields.Char(string="TAN")
-    pending = fields.Boolean(
-        readonly=True,
-        help="The confirmation in the banking app is still pending.",
-    )
 
     @api.model
-    def _get_signature(self, vals):
-        message = ":".join(
-            [str(vals["order_id"]), str(vals["provider_id"]), vals["step"]]
-            + [
-                sha256(b64decode(vals.get(name) or b"")).hexdigest()
-                for name in ("dialog_data", "command_data", "vop_id", "tan_data")
-            ]
-            + [str(bool(vals.get("decoupled")))]
-        )
-        return hmac(self.env(su=True), "account_payment_order_fints.wizard", message)
+    def _fints_signed_fields(self):
+        return super()._fints_signed_fields() + [
+            "order_id",
+            "step",
+            "vop_data",
+        ]
+
+    def _fints_forget_dialog(self):
+        # Also the order kept for the Verification of Payee
+        self.vop_data = False
+        return super()._fints_forget_dialog()
 
     def _check_signature(self):
         self.ensure_one()
-        vals = {
-            "order_id": self.order_id.id,
-            "provider_id": self.provider_id.id,
-            "step": self.step,
-            "dialog_data": self.dialog_data,
-            "command_data": self.command_data,
-            "vop_id": self.vop_id,
-            "tan_data": self.tan_data,
-            "decoupled": self.decoupled,
-        }
-        if not consteq(self.signature or "", self._get_signature(vals)):
+        if not self._fints_signature_valid(self.provider_id):
             raise UserError(
                 self.env._(
                     "The data of the bank dialog is invalid, send the order again."
@@ -91,33 +67,51 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
             )
 
     @api.model
-    def _fints_create(self, order, provider, command_seg, result, dialog_data):
+    def _fints_create(self, order, provider, sent, result, dialog_data):
+        """Return the wizard of the next step: the result of the Verification
+        of Payee, or the TAN request of the start of the dialog (the order is
+        not sent yet) or of the order"""
         vals = {
             "order_id": order.id,
             "provider_id": provider.id,
-            "dialog_data": b64encode(dialog_data),
-            "command_data": b64encode(segment_to_bytes(command_seg)),
+            # The dialog includes the PIN: stored encrypted, as by the mixin
+            "dialog_data": b64encode(provider._fints_encrypt(dialog_data).encode()),
         }
-        if isinstance(result, VopResult):
+        if isinstance(result, NeedVOPResponse):
             vals.update(
                 {
                     "step": "vop",
-                    "vop_id": b64encode(result.vop_id) if result.vop_id else False,
-                    "vop_result": self._vop_result_html(order, result),
+                    "vop_data": b64encode(result.get_data()),
+                    "vop_result": self._vop_result_html(result),
                 }
             )
         else:
-            vals.update(
-                {
-                    "step": "tan",
-                    "tan_data": b64encode(result.get_data()),
-                    # The decoupled flag gets lost by NeedTANResponse.get_data()
-                    "decoupled": result.decoupled,
-                    "challenge": result.challenge_html,
-                }
-            )
-        vals["signature"] = self._get_signature(vals)
+            # The challenge with its picture or flicker code, if any
+            vals.update(self._fints_tan_request_values(provider, result, dialog_data))
+            vals["step"] = "tan" if sent else "init"
+        vals["signature"] = self._get_signature(provider, vals)
         return self.create(vals)
+
+    @api.model
+    def _fints_create_login(self, order, provider, ask):
+        """Return the wizard asking for the PIN or login, which are not
+        stored"""
+        return self.create(
+            {"order_id": order.id, "provider_id": provider.id, "step": "login", **ask}
+        )
+
+    def action_send(self):
+        """Send the order with the PIN and login entered by the user, passed
+        in the context of the button"""
+        self.ensure_one()
+        if self.step != "login":
+            raise UserError(self.env._("The order was already sent."))
+        ctx = self.env.context
+        if self.fints_ask_pin and not ctx.get("fints_pin"):
+            raise UserError(self.env._("Enter the PIN."))
+        if self.fints_ask_login and not ctx.get("fints_login"):
+            raise UserError(self.env._("Enter the login."))
+        return self.order_id.action_fints_send()
 
     def _vop_label(self, status):
         """Translated label of a result of the verification of payee"""
@@ -131,19 +125,31 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
         return labels.get(status, status or "")
 
     @api.model
-    def _vop_result_html(self, order, result):
+    def _vop_explanations(self, result):
+        """Return the explanations of the bank per result code: Atruvia sends
+        them for the whole order, each prefixed with its code ("RVMC Der von
+        Ihnen ...")"""
+        explanations = {}
+        for line in result.info:
+            code, __, text = line.partition(" ")
+            if len(code) == 4 and code.isupper():
+                explanations.setdefault(code, []).append(text)
+        return {code: " ".join(texts) for code, texts in explanations.items()}
+
+    @api.model
+    def _vop_result_html(self, response):
         """Table of the payees, with the result of the bank for each"""
+        result = response.result
         rows = []
         for tx in result.transactions:
-            status = tx.get("status") or result.status
             rows.append(
                 Markup(
                     "<tr><td>{}</td><td>{}</td><td><b>{}</b></td><td>{}</td></tr>"
                 ).format(
-                    tx.get("name") or "",
-                    tx.get("iban") or "",
-                    self._vop_label(status),
-                    tx.get("info") or "",
+                    tx.name or "",
+                    tx.iban or "",
+                    self._vop_label(tx.result or result.result),
+                    tx.info or "",
                 )
             )
         html = Markup(
@@ -156,15 +162,17 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
             self.env._("Bank"),
             Markup("").join(rows),
         )
-        statuses = {tx.get("status") for tx in result.transactions} or {result.status}
+        explanations = self._vop_explanations(result)
+        statuses = {tx.result for tx in result.transactions} or {result.result}
         for status in sorted(statuses - {VOP_MATCH, None}):
-            explanation = result.explanations.get(status)
+            explanation = explanations.get(status)
             if explanation:
                 html += Markup("<p><b>{}</b>: {}</p>").format(
                     self._vop_label(status), explanation
                 )
-        if result.notice:
-            html += Markup("<p>{}</p>").format(escape(result.notice))
+        notice = response.vop_result.manual_authorization_notice
+        if notice:
+            html += Markup("<p>{}</p>").format(escape(notice))
         return html
 
     def _action_open(self):
@@ -185,32 +193,38 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
         self._check_signature()
         order = self.order_id
         provider = self.provider_id.sudo()
-        command_seg = segment_from_bytes(b64decode(self.command_data))
-        client = provider._fints_get_client()
-        try:
-            with client.resume_dialog(b64decode(self.dialog_data)):
-                response = order._fints_poll_confirmation(
-                    client, step_function(client, command_seg)
+        dialog_data = provider._fints_decrypt(
+            b64decode(self.dialog_data or b"").decode()
+        )
+        if dialog_data is None:
+            # Encrypted with another key
+            raise UserError(
+                self.env._(
+                    "The data of the bank dialog is invalid, send the order again."
                 )
-                dialog_data = None
-                if isinstance(response, NeedTANResponse):
-                    dialog_data = client.pause_dialog()
-        except (FinTSClientPINError, FinTSClientTemporaryAuthError) as exc:
-            provider._fints_login_rejected()
-            return order._fints_failed(str(exc))
-        except (FinTSClientError, FinTSSCARequiredError) as exc:
-            provider._fints_store_client(client)
-            return order._fints_failed(str(exc))
-        provider._fints_store_client(client)
-        action = order._fints_next_step(provider, command_seg, response, dialog_data)
-        if (
-            isinstance(response, NeedTANResponse)
-            and self.step == "tan"
-            and self.decoupled
-            and response.decoupled
-        ):
+            )
+        client = provider._fints_get_client()
+
+        def steps():
+            response = step_function(client)
+            if self.step == "init":
+                # The start of the dialog is confirmed: send the order
+                return order._fints_send_steps(client, response)
+            return order._fints_poll_confirmation(client, response), True
+
+        action = order._fints_run(
+            provider, client, client.resume_dialog(dialog_data), steps
+        )
+        # The paused dialog is used: a next step has a wizard of its own
+        self._fints_forget_dialog()
+        wizard = (
+            self.browse(action["res_id"])
+            if action.get("res_model") == self._name
+            else self.browse()
+        )
+        if wizard.step == self.step and self.decoupled and wizard.decoupled:
             # Still the same confirmation, which is not done yet
-            self.browse(action["res_id"]).pending = True
+            wizard.pending = True
         return action
 
     def action_execute(self):
@@ -218,30 +232,33 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
         self.ensure_one()
         if self.step != "vop":
             raise UserError(self.env._("The order was already executed."))
-        vop_id = b64decode(self.vop_id) if self.vop_id else None
+        # Only data signed by the server is restored, for managers
+        self.order_id._fints_check_access()
+        self._check_signature()
+        response = NeedRetryResponse.from_data(b64decode(self.vop_data))
         self.order_id.message_post(
             body=self.env._(
                 "Executed despite the verification of payee by %s.",
                 self.env.user.name,
             )
         )
-        return self._resume(
-            lambda client, command_seg: client.execute_transfer(command_seg, vop_id)
-        )
+        return self._resume(lambda client: client.approve_vop_response(response))
 
     def action_confirm(self):
         """The order was confirmed in the banking app, or with the TAN"""
         self.ensure_one()
-        if self.step != "tan":
+        if self.step not in ("init", "tan"):
             raise UserError(self.env._("Execute the order first."))
+        # Only data signed by the server is restored, for managers
+        self.order_id._fints_check_access()
+        self._check_signature()
         challenge = NeedRetryResponse.from_data(b64decode(self.tan_data))
         challenge.decoupled = self.decoupled
-        return self._resume(
-            lambda client, command_seg: client.send_tan(challenge, self.tan or "")
-        )
+        return self._resume(lambda client: client.send_tan(challenge, self.tan or ""))
 
     def action_cancel(self):
         self.ensure_one()
+        self._fints_forget_dialog()
         self.order_id.write({"fints_state": "none", "fints_message": False})
         self.order_id.message_post(
             body=self.env._("Sending via FinTS cancelled by %s.", self.env.user.name)

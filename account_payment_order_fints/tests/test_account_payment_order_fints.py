@@ -2,13 +2,15 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 import time
+from base64 import b64decode
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest import mock
 
 from cryptography.fernet import Fernet
-from fints.client import NeedTANResponse
+from fints.client import NeedTANResponse, NeedVOPResponse
 from fints.exceptions import FinTSClientError, FinTSClientPINError
+from fints.segments.auth import HIVPP1, HKVPA1
 from fints.types import SegmentSequence
 
 from odoo import Command
@@ -19,14 +21,9 @@ from odoo.tools import config, file_open
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 from odoo.addons.base.tests.common import DISABLED_MAIL_CONTEXT
 
-from ..models.fints_payment_client import (
-    FinTSPaymentClient,
-    VopResult,
-    parse_payment_status_report,
-)
-from ..models.fints_vop import HIVPP1, HKVPA1, HKVPP1
-
 IBAN = "DE51201900030000463809"
+# Any segment stands for the order
+ORDER = HKVPA1(vop_id=b"order")
 HITAN = b"HITAN:5:6:4+4++ref123+Bitte in der App freigeben'"
 
 
@@ -51,6 +48,7 @@ class FakePaymentClient:
     def __init__(self, bank):
         self.bank = bank
         self.tan_segment_types = frozenset()
+        self.init_tan_response = bank.init_tan
 
     def __enter__(self):
         return self
@@ -72,21 +70,33 @@ class FakePaymentClient:
     def get_sepa_accounts(self):
         return [SimpleNamespace(iban=IBAN)]
 
-    def transfer_segment(self, account, pain, multiple, control_sum, descriptor):
-        self.bank.transfers.append((pain, multiple, control_sum, descriptor))
-        # Any segment stands for the order
-        return HKVPA1(vop_id=b"order")
+    def get_tan_mechanisms(self):
+        return {"942": self.bank.tan_mechanism}
 
-    def check_transfer(self, command_seg):
+    def get_current_tan_mechanism(self):
+        return "942"
+
+    def sepa_transfer(
+        self, account, pain_message, multiple=False, control_sum=None, **kwargs
+    ):
+        self.bank.transfers.append(
+            (
+                pain_message.encode(),
+                multiple,
+                control_sum,
+                kwargs.get("pain_descriptor"),
+            )
+        )
         if isinstance(self.bank.error, Exception):
             raise self.bank.error
         if self.bank.error:
             raise FinTSClientError(self.bank.error)
-        return self.bank.vop
+        # The result of a mismatch, a full match is executed right away
+        return self.bank.vop or _need_tan(ORDER)
 
-    def execute_transfer(self, command_seg, vop_id):
-        self.bank.executed.append(vop_id)
-        return _need_tan(command_seg)
+    def approve_vop_response(self, challenge):
+        self.bank.executed.append(challenge.vop_result.vop_id)
+        return _need_tan(challenge.command_seg)
 
     def send_tan(self, challenge, tan):
         self.bank.polls += 1
@@ -94,8 +104,7 @@ class FakePaymentClient:
             return _need_tan(challenge.command_seg)
         return SimpleNamespace(
             responses=[
-                SimpleNamespace(code="0020", text="SEPA-Sammelüberweisung erfolgreich"),
-                SimpleNamespace(code="0900", text="Freigabe erfolgreich"),
+                SimpleNamespace(code=code, text=text) for code, text in self.bank.answer
             ]
         )
 
@@ -211,11 +220,25 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
             resumed=[],
             polls=0,
             confirm_after=1,
+            # Answer of the bank to the confirmed order
+            answer=[
+                ("0020", "SEPA-Sammelüberweisung erfolgreich"),
+                ("0900", "Freigabe erfolgreich"),
+            ],
+            # Parameters of the TAN method, without waiting times of polls
+            tan_mechanism=SimpleNamespace(),
+            # TAN request of the start of the dialog, if any
+            init_tan=None,
+            # PIN entered by the user, per client
+            pins=[],
         )
+
+        def get_client(provider):
+            self.bank.pins.append(provider.env.context.get("fints_pin"))
+            return FakePaymentClient(self.bank)
+
         patcher = mock.patch.object(
-            type(self.provider),
-            "_fints_get_client",
-            lambda provider: FakePaymentClient(self.bank),
+            type(self.provider), "_fints_get_client", get_client
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -262,22 +285,33 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
         order.open2generated()
         return order
 
-    def _vop(self, status, tx_statuses=None):
+    @staticmethod
+    def _vop(status, tx_statuses=None, report=None):
+        """The result of the Verification of Payee the bank returns for a
+        mismatch: a payment status report with the result per payee, and the
+        explanations of the results for the whole order, as Atruvia sends it"""
         tx_statuses = tx_statuses or [status]
-        return VopResult(
-            vop_id=b"vop-id",
-            status=status,
-            transactions=[
-                {
-                    "end_to_end_id": f"E2E{i}",
-                    "status": tx_status,
-                    "name": f"Lieferant {i}",
-                    "iban": "DE02120300000000202051",
-                    "info": None,
-                }
+        if report is None:
+            transactions = "".join(
+                f"<TxInfAndSts><OrgnlEndToEndId>E2E{i}</OrgnlEndToEndId>"
+                f"<TxSts>{tx_status}</TxSts><OrgnlTxRef>"
+                f"<Cdtr><Pty><Nm>Lieferant {i}</Nm></Pty></Cdtr>"
+                "<CdtrAcct><Id><IBAN>DE02120300000000202051</IBAN></Id></CdtrAcct>"
+                "</OrgnlTxRef></TxInfAndSts>"
                 for i, tx_status in enumerate(tx_statuses)
-            ],
-            explanations={"RVMC": "Der Name stimmt nahezu überein."},
+            )
+            report = (
+                '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">'
+                f"<CstmrPmtStsRpt><OrgnlGrpInfAndSts><GrpSts>{status}</GrpSts>"
+                "<StsRsnInf><AddtlInf>RVMC Der Name stimmt nahezu überein."
+                "</AddtlInf></StsRsnInf></OrgnlGrpInfAndSts>"
+                f"<OrgnlPmtInfAndSts>{transactions}</OrgnlPmtInfAndSts>"
+                "</CstmrPmtStsRpt></Document>"
+            ).encode()
+        return NeedVOPResponse(
+            HIVPP1(vop_id=b"vop-id", payment_status_report=report),
+            ORDER,
+            "_continue_sepa_transfer",
         )
 
     def _wizard(self, action):
@@ -292,7 +326,6 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
         uploaded"""
         order = self._order()
         self.assertEqual(order.fints_provider_id, self.provider)
-        self.bank.vop = self._vop("RCVC")
         self.bank.confirm_after = 2
         action = order.action_fints_send()
         self.assertEqual(action["params"]["type"], "success")
@@ -301,33 +334,115 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
         self.assertTrue(multiple)
         self.assertEqual(str(control_sum), "54.50")
         self.assertEqual(descriptor, "urn:iso:std:iso:20022:tech:xsd:pain.001.001.09")
-        self.assertEqual(self.bank.executed, [b"vop-id"])
+        # Executed with the check, not approved after it
+        self.assertFalse(self.bank.executed)
         self.assertEqual(self.bank.polls, 2)
         self.assertEqual(self.sleep.call_count, 2)
         self.assertEqual(order.fints_state, "done")
         self.assertEqual(order.state, "uploaded")
         self.assertIn("0020", order.fints_message)
 
+    def test_send_accepted(self):
+        """Some banks only answer that they accepted the confirmed order"""
+        order = self._order()
+        self.bank.answer = [("0010", "Der Auftrag wurde entgegengenommen.")]
+        order.action_fints_send()
+        self.assertEqual(order.fints_state, "done")
+        self.assertEqual(order.state, "uploaded")
+
+    def test_send_not_answered(self):
+        """Without an answer saying so, the order is not taken as sent"""
+        order = self._order()
+        self.bank.answer = [("3076", "Keine starke Authentifizierung erforderlich.")]
+        order.action_fints_send()
+        self.assertEqual(order.fints_state, "failed")
+        self.assertEqual(order.state, "generated")
+
+    def test_send_confirm_wait_of_bank(self):
+        """The bank announces how long to wait before the first and the
+        following polls of the confirmation, an earlier one it rejects"""
+        order = self._order()
+        self.bank.confirm_after = 3
+        self.bank.tan_mechanism = SimpleNamespace(
+            wait_before_first_poll=5, wait_before_next_poll=4
+        )
+        order.action_fints_send()
+        self.assertEqual(order.fints_state, "done")
+        self.assertEqual(
+            [call.args for call in self.sleep.call_args_list], [(5,), (4,), (4,)]
+        )
+
     def test_send_confirm_later(self):
         """Not confirmed while the request waits: the user confirms later,
         the confirmation is polled again in the resumed dialog"""
         order = self._order()
-        self.bank.vop = self._vop("RCVC")
         self.bank.confirm_after = 30
         wizard = self._wizard(order.action_fints_send())
         self.assertEqual(wizard.step, "tan")
         self.assertTrue(wizard.decoupled)
         self.assertEqual(order.fints_state, "confirmation")
         self.assertEqual(self.bank.polls, 25)
+        # The paused dialog includes the PIN: stored encrypted, removed
+        # with its use
+        self.assertNotIn(b"dialog", b64decode(wizard.dialog_data))
         wizard.action_confirm()
         self.assertEqual(order.state, "uploaded")
         self.assertEqual(self.bank.resumed, [b"dialog"])
+        self.assertFalse(wizard.dialog_data)
+        with self.assertRaisesRegex(UserError, "invalid"):
+            wizard.action_confirm()
+
+    def test_forged_tan_wizard(self):
+        """Whether the TAN or a poll of the app is sent, and the step, are
+        only taken from the server"""
+        order = self._order()
+        self.bank.confirm_after = 30
+        wizard = self._wizard(order.action_fints_send())
+        with self.assertRaisesRegex(UserError, "invalid"):
+            wizard.copy({"decoupled": False}).action_confirm()
+        # Back to the verification, to execute the order a second time
+        with self.assertRaisesRegex(UserError, "invalid"):
+            wizard.copy({"step": "vop"}).action_execute()
+        self.assertEqual(self.bank.resumed, [])
+
+    def test_send_photo_tan(self):
+        """A TAN request with a picture (Smart-TAN photo, photoTAN) shows the
+        picture to scan, and asks for the TAN"""
+        order = self._order()
+        response = _need_tan(None)
+        response.decoupled = False
+        response.challenge_matrix = ("image/png", b"PNG picture")
+        with mock.patch.object(
+            FakePaymentClient, "sepa_transfer", return_value=response
+        ):
+            wizard = self._wizard(order.action_fints_send())
+        self.assertEqual(wizard.step, "tan")
+        self.assertFalse(wizard.decoupled)
+        self.assertEqual(b64decode(wizard.challenge_image), b"PNG picture")
+        self.assertEqual(self.bank.polls, 0)
+
+    def test_send_access_tan(self):
+        """The bank asks for a TAN when the dialog starts: it is asked for
+        first, then the payments are sent in the same dialog"""
+        order = self._order()
+        self.bank.init_tan = _need_tan(None)
+        self.bank.init_tan.decoupled = False
+        self.bank.confirm_after = 2
+        wizard = self._wizard(order.action_fints_send())
+        self.assertEqual(wizard.step, "init")
+        self.assertFalse(wizard.decoupled)
+        self.assertFalse(self.bank.transfers)
+        self.assertEqual(self.bank.polls, 0)
+        wizard.tan = "123456"
+        wizard.action_confirm()
+        self.assertEqual(self.bank.resumed, [b"dialog"])
+        self.assertEqual(len(self.bank.transfers), 1)
+        self.assertEqual(order.state, "uploaded")
 
     def test_send_asap_date(self):
         """Transfers are sent "as soon as possible" (1999-01-01), banks
         reject a requested execution date for HKCCS/HKCCM"""
         order = self._order()
-        self.bank.vop = self._vop("RCVC")
         order.action_fints_send()
         pain = self.bank.transfers[0][0]
         self.assertIn(b"<Dt>1999-01-01</Dt>", pain)
@@ -344,9 +459,12 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
         self.assertIn("Lieferant 1", wizard.vop_result)
         self.assertIn("Der Name stimmt nahezu", wizard.vop_result)
         self.assertEqual(order.fints_state, "none")
+        self.assertNotIn(b"dialog", b64decode(wizard.dialog_data))
         wizard.action_execute()
         self.assertEqual(self.bank.executed, [b"vop-id"])
+        self.assertEqual(self.bank.resumed, [b"dialog"])
         self.assertEqual(order.state, "uploaded")
+        self.assertFalse(wizard.dialog_data or wizard.vop_data)
 
     def test_send_mismatch_cancel(self):
         order = self._order()
@@ -371,7 +489,6 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
 
     def test_send_once(self):
         order = self._order()
-        self.bank.vop = self._vop("RCVC")
         order.action_fints_send()
         with self.assertRaises(UserError):
             order.action_fints_send()
@@ -383,13 +500,45 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
             order.action_fints_send()
 
     def test_send_pin_not_stored(self):
-        """Without the stored PIN (entered on each pull), payments are not
-        sent"""
+        """Without the stored PIN, it is asked for first, and passed on in the
+        context until the order is confirmed, never stored"""
         order = self._order()
         self.provider.sudo().fints_pin_encrypted = False
-        with self.assertRaisesRegex(UserError, "PIN"):
-            order.action_fints_send()
+        self.bank.confirm_after = 30
+        wizard = self._wizard(order.action_fints_send())
+        self.assertEqual(wizard.step, "login")
+        self.assertTrue(wizard.fints_ask_pin)
+        self.assertFalse(wizard.fints_ask_login)
+        with self.assertRaisesRegex(UserError, "Enter the PIN"):
+            wizard.action_send()
         self.assertFalse(self.bank.transfers)
+        wizard = wizard.with_context(fints_pin="4321")
+        tan_wizard = self._wizard(wizard.action_send())
+        self.assertEqual(tan_wizard.step, "tan")
+        # Shown again from the context, which the buttons pass on
+        self.assertEqual(tan_wizard.with_context(fints_pin="4321").fints_pin, "4321")
+        tan_wizard.with_context(fints_pin="4321").action_confirm()
+        self.assertEqual(order.state, "uploaded")
+        self.assertEqual(self.bank.pins, ["4321", "4321"])
+        self.assertFalse(self.provider.sudo().fints_pin_encrypted)
+
+    def test_send_entered_pin_rejected(self):
+        """A rejected PIN entered by the user does not disconnect the
+        provider, it is not tried again automatically"""
+        order = self._order()
+        self.provider.sudo().fints_pin_encrypted = False
+        self.bank.error = FinTSClientPINError("9910 PIN falsch")
+        action = order.with_context(fints_pin="wrong").action_fints_send()
+        self.assertEqual(action["params"]["type"], "danger")
+        self.assertEqual(order.fints_state, "failed")
+        self.assertEqual(self.provider.fints_state, "connected")
+        # Sent again: the result of the check is shown, not the failure
+        self.bank.error = None
+        self.bank.vop = self._vop("RVNA")
+        wizard = self._wizard(order.with_context(fints_pin="right").action_fints_send())
+        self.assertEqual(wizard.step, "vop")
+        self.assertEqual(order.fints_state, "none")
+        self.assertFalse(order.fints_message)
 
     def test_send_pin_rejected(self):
         """A rejected PIN disconnects the provider, so that the scheduled pull
@@ -415,7 +564,7 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
         order = self._order()
         self.bank.vop = self._vop("RVMC")
         wizard = self._wizard(order.action_fints_send())
-        wizard.vop_id = b"Zm9yZ2Vk"
+        wizard.vop_data = b"Zm9yZ2Vk"
         with self.assertRaises(UserError):
             wizard.action_execute()
         self.assertFalse(self.bank.executed)
@@ -443,184 +592,12 @@ class TestAccountPaymentOrderFints(AccountTestInvoicingCommon):
         with self.assertRaises(AccessError):
             order.with_user(accountant).action_fints_send()
 
-    # Client
-
-    def test_parse_payment_status_report(self):
-        """Payment status report of the Volksbank (Atruvia) for one payee"""
-        status, transactions, explanations = parse_payment_status_report(
-            _sample("pain002_rcvc.xml")
-        )
-        self.assertEqual(status, "RCVC")
-        self.assertEqual(len(transactions), 1)
-        self.assertEqual(transactions[0]["status"], "RCVC")
-        self.assertEqual(transactions[0]["name"], "Max Mustermann")
-        self.assertEqual(transactions[0]["iban"], "DE02120300000000202051")
-        self.assertEqual(set(explanations), {"RCVC", "RVMC", "RVNM", "RVNA"})
-        self.assertTrue(explanations["RVMC"].startswith("Der von Ihnen"))
-
-    def _client(self, bpd=b""):
-        client = FinTSPaymentClient(
-            "20190003", "user", "pin", "https://fints.example.com/", product_id="P"
-        )
-        client.bpd = SegmentSequence(
-            b"HIVPPS:30:1:4+1+1+0+999:N:V:J:N"
-            b":urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.002.001.10:HKCCS:HKCCM'" + bpd
-        )
-        client._sleep = mock.Mock()
-        return client
-
-    @staticmethod
-    def _transfer_seg():
-        """Stands for an order segment (HKCCS), the dialog is mocked"""
-        return SimpleNamespace(header=SimpleNamespace(type="HKCCS"))
-
-    def test_client_vop_format(self):
-        client = self._client()
-        self.assertEqual(
-            client.get_vop_format("HKCCM"),
-            "urn:iso:std:iso:20022:tech:xsd:pain.002.001.10",
-        )
-        self.assertIsNone(client.get_vop_format("HKIPZ"))
-        client.bpd = SegmentSequence(b"")
-        self.assertIsNone(client.get_vop_format("HKCCM"))
-
-    def _run(self, client, responses, function):
-        """Run function with a dialog answering responses in turn, return its
-        result and the sent segments"""
-        sent = []
-        answers = iter(responses)
-
-        def send(*segments):
-            sent.append(segments)
-            return SegmentSequence(next(answers))
-
-        dialog = mock.MagicMock()
-        dialog.send.side_effect = send
-        # send_tan() opens the dialog with "with"
-        dialog.__enter__.return_value = dialog
-        with (
-            mock.patch.object(client, "_get_dialog", return_value=dialog),
-            mock.patch.object(client, "_get_tan_segment", return_value="HKTAN"),
-            mock.patch.object(client, "is_challenge_structured", return_value=False),
-        ):
-            return function(), sent
-
-    def test_client_check_polls(self):
-        """The verification is polled with the polling id and the touchdown
-        point of the 3040, until the bank sends the report"""
-        client = self._client()
-        report = _sample("pain002_rcvc.xml")
-        first = (
-            b"HIRMG:2:2+3060::Teilweise liegen Warnungen/Hinweise vor.'"
-            b"HIRMS:3:2:3+3040::Es liegen weitere Informationen vor.:staticscrollref"
-            b"+3945::Freigabe ohne VOP-Bestaetigung nicht moeglich.'"
-            b"HIVPP:4:1:3+++@4@poll+++++2'"
-        )
-        second = (
-            b"HIRMG:2:2+0010::Nachricht entgegengenommen.'"
-            b"HIVPP:3:1:3+@6@vop-id+20261119:090345++"
-            b"urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.002.001.10+@"
-            + str(len(report)).encode()
-            + b"@"
-            + report
-            + b"'"
-        )
-        command_seg = self._transfer_seg()
-        result, sent = self._run(
-            client, [first, second], lambda: client.check_transfer(command_seg)
-        )
-        self.assertEqual(len(sent), 2)
-        self.assertIsInstance(sent[0][0], HKVPP1)
-        self.assertIs(sent[0][1], command_seg)
-        self.assertEqual(sent[1][0].polling_id, b"poll")
-        self.assertEqual(sent[1][0].aufsetzpunkt, "staticscrollref")
-        client._sleep.assert_called_once_with(2)
-        self.assertTrue(result.is_match)
-        self.assertEqual(result.vop_id, b"vop-id")
-
-    def test_client_execute_decoupled(self):
-        """The order is sent again with HKVPA, the bank asks for the
-        confirmation in the app (3955)"""
-        client = self._client()
-        command_seg = self._transfer_seg()
-        answer = (
-            b"HIRMG:2:2+3060::Teilweise liegen Warnungen/Hinweise vor.'"
-            b"HIRMS:3:2:5+3955::Sicherheitsfreigabe erfolgt ueber anderen Kanal.'"
-            + HITAN
-        )
-        result, sent = self._run(
-            client,
-            [answer],
-            lambda: client.execute_transfer(command_seg, b"vop-id"),
-        )
-        self.assertIsInstance(sent[0][0], HKVPA1)
-        self.assertEqual(sent[0][0].vop_id, b"vop-id")
-        self.assertEqual(sent[0][1:], (command_seg, "HKTAN"))
-        self.assertIsInstance(result, NeedTANResponse)
-        self.assertTrue(result.decoupled)
-
-    def test_client_error(self):
-        client = self._client()
-        with self.assertRaises(FinTSClientError):
-            self._run(
-                client,
-                [
-                    b"HIRMG:2:2+9050::Teilweise fehlerhaft.'"
-                    b"HIRMS:3:2:3+9010::Abgelehnt.'"
-                ],
-                lambda: client.check_transfer(self._transfer_seg()),
-            )
-
-    def test_hivpp_segment(self):
-        hivpp = SegmentSequence(b"HIVPP:5:1:3+@3@vid+20261119:090345+++@4@<x/>'")
-        segment = hivpp.find_segment_first(HIVPP1)
-        self.assertEqual(segment.vop_id, b"vid")
-        self.assertEqual(segment.payment_status_report, b"<x/>")
-
-    def _poll(self, answer):
-        """Poll a decoupled confirmation of a transfer, the bank answers"""
-        client = self._client()
-        command_seg = self._transfer_seg()
-        challenge = _need_tan(command_seg)
-        with mock.patch.object(
-            client,
-            "_continue_sepa_transfer",
-            side_effect=lambda seg, response: ("done", response),
-            create=True,
-        ):
-            result, sent = self._run(
-                client, [answer], lambda: client.send_tan(challenge, "")
-            )
-        self.assertEqual(sent, [("HKTAN",)])
-        return result
-
-    def test_client_poll_pending_without_hitan(self):
-        """Atruvia answers the poll of a pending confirmation with 3956 and
-        without HITAN, python-fints 4 raises "No TAN status received" then"""
-        result = self._poll(
-            b"HIRMG:2:2+3060::Teilweise liegen Warnungen/Hinweise vor.'"
-            b"HIRMS:3:2:4+3956::Starke Kundenauthentifizierung noch ausstehend.'"
-        )
-        self.assertIsInstance(result, NeedTANResponse)
-        self.assertTrue(result.decoupled)
-
-    def test_client_poll_confirmed_without_hitan(self):
-        """Once confirmed, Atruvia answers the poll directly with the answer
-        to the order"""
-        result = self._poll(
-            b"HIRMG:2:2+0010::Nachricht entgegengenommen.'"
-            b"HIRMS:3:2:4+0020::Auftrag ausgefuehrt.'"
-        )
-        self.assertEqual(result[0], "done")
-
-    def test_client_error_9010_in_open_dialog(self):
-        """A 9010 rejecting the order shows the message of the bank, not the
-        hint of python-fints about the bank code"""
-        client = self._client()
-        response = SimpleNamespace(
-            code="9010", text="Ungültiger Wert in Pain Nachricht.", parameters=[]
-        )
-        with self.assertRaisesRegex(FinTSClientError, "Ungültiger Wert"):
-            client._process_response(SimpleNamespace(open=True), None, response)
-        with self.assertRaisesRegex(FinTSClientError, "could not fetch BPD"):
-            client._process_response(SimpleNamespace(open=False), None, response)
+    def test_send_mismatch_atruvia(self):
+        """The payment status report of the Volksbank (Atruvia) shows the
+        payee and the explanations of the bank"""
+        order = self._order()
+        self.bank.vop = self._vop("RVMC", report=_sample("pain002_rcvc.xml"))
+        wizard = self._wizard(order.action_fints_send())
+        self.assertIn("Max Mustermann", wizard.vop_result)
+        self.assertIn("DE02120300000000202051", wizard.vop_result)
+        self.assertIn("Name matches", wizard.vop_result)
