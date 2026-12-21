@@ -37,7 +37,7 @@ def need_tan(decoupled=True):
     )
 
 
-def need_vop(*payees, report=None):
+def need_vop(*payees, report=None, notice=None):
     """The bank asks to confirm the result of the Verification of Payee: a
     payment status report with the result per payee, and the explanations of
     the results for the whole order"""
@@ -59,7 +59,11 @@ def need_vop(*payees, report=None):
             "</CstmrPmtStsRpt></Document>"
         ).encode()
     return NeedVOPResponse(
-        HIVPP1(vop_id=b"vop-id", payment_status_report=report),
+        HIVPP1(
+            vop_id=b"vop-id",
+            payment_status_report=report,
+            manual_authorization_notice=notice,
+        ),
         ORDER,
         "_continue_sepa_transfer",
     )

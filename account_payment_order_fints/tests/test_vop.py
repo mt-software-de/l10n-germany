@@ -55,3 +55,17 @@ class TestFintsVop(PaymentFintsCase):
         self.assertIn("Max Mustermann", wizard.vop_result)
         self.assertIn("DE02120300000000202051", wizard.vop_result)
         self.assertIn("Name matches", wizard.vop_result)
+
+    def test_notice_with_formatting(self):
+        """The notice of the bank (GLS: the liability notice) keeps its
+        formatting, anything else is removed"""
+        order = self._order()
+        self.bank.vop = need_vop(
+            "RVNM",
+            notice="<b>Haftungshinweis</b><br>Die Bank haftet nicht."
+            "<script>alert(1)</script>",
+        )
+        wizard = self._send(order)
+        self.assertIn("<b>Haftungshinweis</b>", wizard.vop_result)
+        self.assertNotIn("&lt;b&gt;", wizard.vop_result)
+        self.assertNotIn("<script>", wizard.vop_result)

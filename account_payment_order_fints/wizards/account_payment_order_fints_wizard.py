@@ -5,10 +5,11 @@ from base64 import b64decode, b64encode
 
 from fints.client import NeedRetryResponse, NeedVOPResponse
 from fints.vop import VOP_MATCH
-from markupsafe import Markup, escape
+from markupsafe import Markup
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools import html_sanitize
 
 
 class AccountPaymentOrderFintsWizard(models.TransientModel):
@@ -172,7 +173,10 @@ class AccountPaymentOrderFintsWizard(models.TransientModel):
                 )
         notice = response.vop_result.manual_authorization_notice
         if notice:
-            html += Markup("<p>{}</p>").format(escape(notice))
+            # The notice of the bank may contain formatting (GLS: the
+            # liability notice with <b>, <br>, <p>): kept, anything else is
+            # removed
+            html += Markup("<div>{}</div>").format(html_sanitize(notice))
         return html
 
     def _action_open(self):
