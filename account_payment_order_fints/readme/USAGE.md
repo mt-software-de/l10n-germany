@@ -3,7 +3,7 @@
 3.  If the bank reports a mismatch of payee names, check them and either _Execute Anyway_ or _Cancel_ and correct the
     bank accounts.
 4.  Confirm the payments in the banking app right away: the request waits up to 75 seconds for it. If it takes longer,
-    click on _I Confirmed in the App_ after confirming.
+    click on _I confirmed in the app_ after confirming.
 
 If the confirmation dialog was closed without confirming, check the online banking, then _Reset FinTS_ to send the order
 again.

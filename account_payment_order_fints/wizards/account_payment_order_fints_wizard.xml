@@ -81,7 +81,7 @@
                         name="action_confirm"
                         context="{'fints_pin': fints_pin, 'fints_login': fints_login}"
                         type="object"
-                        string="I Confirmed in the App"
+                        string="I confirmed in the app"
                         class="btn-primary"
                         invisible="step not in ('init', 'tan') or not decoupled"
                     />
