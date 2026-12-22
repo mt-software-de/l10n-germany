@@ -75,12 +75,13 @@ default schedule pulls every hour; every few hours, e.g. every 4 hours,
 is enough for most needs and logs in less often.
 
 Some banks ask to confirm every access in their banking app. For them,
-set *Wait for App Confirmation* to the minutes a pull waits for the
-confirmation, and schedule the pulls when you can confirm them, e.g.
-once a day, or do not store the PIN and pull manually.
+set *Wait for App Confirmation* to the minutes a scheduled pull waits for
+the confirmation, and schedule the pulls when you can confirm them, e.g.
+once a day, or do not store the PIN and pull manually. A manual pull does
+not wait: it shows the request right away and checks for the
+confirmation from the browser.
 
-While waiting, the pull keeps an Odoo worker busy. With multiple workers,
-Odoo stops a scheduled pull after `limit_time_real_cron` seconds (by
-default `limit_time_real`, 120 seconds) and a manual pull after
-`limit_time_real` seconds. Keep the waiting time below these limits or
-raise them accordingly.
+While waiting, the scheduled pull keeps an Odoo worker busy. With
+multiple workers, Odoo stops it after `limit_time_real_cron` seconds (by
+default `limit_time_real`, 120 seconds). Keep the waiting time below this
+limit or raise it accordingly.

@@ -25,4 +25,9 @@
         "views/online_bank_statement_provider.xml",
         "views/res_config_settings.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "account_statement_import_online_fints/static/src/**/*",
+        ],
+    },
 }

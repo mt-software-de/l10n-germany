@@ -88,7 +88,11 @@ class OnlineBankStatementPullWizard(models.TransientModel):
         wizard.write(
             {
                 **self._fints_tan_request_values(
-                    provider, request.response, request.dialog_data
+                    provider,
+                    request.response,
+                    request.dialog_data,
+                    waits=request.waits,
+                    poll_until=self.poll_until if pending else None,
                 ),
                 "pending": pending,
                 "fints_action": action,

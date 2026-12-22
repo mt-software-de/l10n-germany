@@ -56,6 +56,30 @@ class TestFintsConfirmation(FintsCase):
         self.assertEqual(action["tag"], "display_notification")
         self.assertEqual(self.provider.fints_state, "connected")
 
+    def test_connect_app_confirmation_poll(self):
+        """The browser checks for the confirmation in the app: after the
+        waiting time of the bank before the first and before the next checks,
+        for 5 minutes. A TAN typed by the user is not checked."""
+        self.bank.confirmations = 3
+        with freeze_time("2026-10-02 10:00:00") as frozen:
+            wizard = self._open(self.provider.action_fints_connect())
+            self.assertEqual(wizard.poll_wait, 5)
+            self.assertEqual(wizard.poll_until, datetime(2026, 10, 2, 10, 5))
+            frozen.tick(5)
+            wizard = self._open(wizard.action_confirm())
+            self.assertTrue(wizard.pending)
+            self.assertEqual(wizard.poll_wait, 2)
+            self.assertEqual(wizard.poll_until, datetime(2026, 10, 2, 10, 5))
+            # The 5 minutes are over: the user confirms by the button
+            frozen.tick(299)
+            wizard = self._open(wizard.action_confirm())
+            self.assertEqual(wizard.poll_wait, 0)
+        self.bank.decoupled = False
+        self.provider.action_fints_disconnect()
+        wizard = self._open(self.provider.action_fints_connect())
+        self.assertEqual(wizard.poll_wait, 0)
+        self.assertFalse(wizard.poll_until)
+
     def test_connect_tan_dialog_aborted(self):
         """The bank ends the dialog for a wrong TAN: its error is shown, the
         access stays to be confirmed"""
@@ -255,6 +279,29 @@ class TestFintsConfirmation(FintsCase):
         wizard.action_fints_confirm()
         self.assertEqual(len(self._statement_lines()), 3)
         self.assertEqual(self.provider.fints_state, "connected")
+
+    @freeze_time("2026-10-02 10:00:00")
+    @mute_logger(BASE_PROVIDER_MODULE)
+    def test_pull_wizard_app_confirmation_not_waited(self):
+        """A manual pull does not wait for the confirmation in the app, even
+        with a waiting time set for the scheduled pulls: it shows the request
+        and the browser checks for the confirmation"""
+        self.provider.action_fints_connect()
+        self.provider.fints_confirmation_timeout = 5
+        self.bank.confirmations = 2
+        wizard = self._open(self._pull_wizard().action_pull())
+        self.sleep.assert_not_called()
+        self.assertEqual(self.bank.polls, 0)
+        self.assertTrue(wizard.decoupled)
+        self.assertEqual(wizard.poll_wait, 5)
+        self.assertEqual(wizard.poll_until, datetime(2026, 10, 2, 10, 5))
+        self.assertEqual(self._open(wizard.action_fints_confirm()), wizard)
+        self.assertTrue(wizard.pending)
+        self.assertEqual(wizard.poll_wait, 2)
+        self.assertEqual(wizard.poll_until, datetime(2026, 10, 2, 10, 5))
+        wizard.action_fints_confirm()
+        self.sleep.assert_not_called()
+        self.assertEqual(len(self._statement_lines()), 3)
 
     @freeze_time("2026-10-02 10:00:00")
     def test_pull_wizard_tan_debug(self):

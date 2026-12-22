@@ -53,7 +53,12 @@ class OnlineBankStatementFintsTan(models.TransientModel):
         pending = self.decoupled and response and response.decoupled
         self._fints_forget_dialog()
         if response:
-            action = provider._fints_request_tan(client, response, dialog_data)
+            action = provider._fints_request_tan(
+                client,
+                response,
+                dialog_data,
+                poll_until=self.poll_until if pending else None,
+            )
             if pending:
                 self.env[action["res_model"]].browse(action["res_id"]).pending = True
             return action

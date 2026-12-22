@@ -90,8 +90,10 @@ class OnlineBankStatementProvider(models.Model):
     fints_confirmation_timeout = fields.Integer(
         string="Wait for App Confirmation (Minutes)",
         help="For banks asking to confirm each access in the banking app: "
-        "time a pull waits for the confirmation. 0 means a pull fails "
-        "and the provider has to be connected again.",
+        "time a scheduled pull waits for the confirmation. 0 means a "
+        "scheduled pull fails and the provider has to be connected again. "
+        "A manual pull shows the request and checks for the confirmation "
+        "itself.",
     )
     fints_max_command_versions = fields.Char(
         string="Maximum Command Versions",
@@ -679,15 +681,25 @@ class OnlineBankStatementProvider(models.Model):
         )
         self.sudo().fints_client_data = False
 
-    def _fints_request_tan(self, client, response, dialog_data):
-        """Pause the connection and ask the user for the confirmation"""
+    def _fints_request_tan(self, client, response, dialog_data, poll_until=None):
+        """Pause the connection and ask the user for the confirmation.
+
+        :param poll_until: the end of the checks of a confirmation in the app
+            which is still pending
+        """
         self.ensure_one()
         self._fints_store_client(client, "tan_required")
         Wizard = self.env["online.bank.statement.fints.tan"]
         wizard = Wizard.create(
             {
                 "provider_id": self.id,
-                **Wizard._fints_tan_request_values(self, response, dialog_data),
+                **Wizard._fints_tan_request_values(
+                    self,
+                    response,
+                    dialog_data,
+                    waits=self._fints_poll_waits(client),
+                    poll_until=poll_until,
+                ),
             }
         )
         return {
@@ -842,7 +854,14 @@ class OnlineBankStatementProvider(models.Model):
             sca_required = False
         self._fints_store_client(client)
         if dialog_data:
-            raise FinTSTanRequest(response, dialog_data, stage, start_date, end_date)
+            raise FinTSTanRequest(
+                response,
+                dialog_data,
+                stage,
+                start_date,
+                end_date,
+                waits=self._fints_poll_waits(client),
+            )
         if sca_required:
             self._fints_tan_required()
             raise FinTSAccessError(
@@ -907,11 +926,9 @@ class OnlineBankStatementProvider(models.Model):
 
     def _fints_ask_tan(self, response):
         """Whether to pause the dialog for the user to confirm it: only in a
-        manual pull, which did not wait for the confirmation in the app"""
-        return (
-            isinstance(response, NeedTANResponse)
-            and self.env.context.get("fints_interactive")
-            and not (response.decoupled and self.fints_confirmation_timeout)
+        manual pull"""
+        return isinstance(response, NeedTANResponse) and self.env.context.get(
+            "fints_interactive"
         )
 
     @api.model
@@ -930,19 +947,33 @@ class OnlineBankStatementProvider(models.Model):
             "balance_end_real": balance_end,
         }
 
+    @api.model
+    def _fints_poll_waits(self, client):
+        """Return the seconds to wait before the first and before each next
+        check for the confirmation of a decoupled TAN request, as announced
+        by the TAN method of the bank. A bank rejects an earlier check (9120
+        "Wartezeit vor erster Statusabfrage nicht eingehalten")."""
+        mechanism = client.get_tan_mechanisms().get(client.get_current_tan_mechanism())
+        return (
+            getattr(mechanism, "wait_before_first_poll", None) or 5,
+            getattr(mechanism, "wait_before_next_poll", None) or 2,
+        )
+
     def _fints_wait_confirmation(self, client, response):
         """Wait for the confirmation of a decoupled TAN request in the banking
-        app, if configured, polling the bank as allowed by its parameters"""
+        app in a scheduled pull, if configured, polling the bank as allowed by
+        its parameters. A manual pull shows the request instead, the browser
+        checks for the confirmation without keeping a worker busy."""
         self.ensure_one()
         if (
             not isinstance(response, NeedTANResponse)
             or not response.decoupled
             or not self.fints_confirmation_timeout
+            or self.env.context.get("fints_interactive")
         ):
             return response
         mechanism = client.get_tan_mechanisms()[client.get_current_tan_mechanism()]
-        wait = getattr(mechanism, "wait_before_first_poll", None) or 5
-        wait_next = getattr(mechanism, "wait_before_next_poll", None) or 2
+        wait, wait_next = self._fints_poll_waits(client)
         max_polls = getattr(mechanism, "decoupled_max_poll_number", None)
         deadline = monotonic() + self.fints_confirmation_timeout * 60
         polls = 0

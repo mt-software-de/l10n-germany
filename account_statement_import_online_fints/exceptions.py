@@ -14,10 +14,12 @@ class FinTSTanRequest(Exception):
     """The bank asks for a TAN during a manual pull: the FinTS dialog is
     paused, to be resumed with the TAN entered by the user"""
 
-    def __init__(self, response, dialog_data, stage, start_date, end_date):
+    def __init__(self, response, dialog_data, stage, start_date, end_date, waits=None):
         super().__init__("TAN required")
         self.response = response
         self.dialog_data = dialog_data
         self.stage = stage
         self.start_date = start_date
         self.end_date = end_date
+        # The seconds to wait before checking for a confirmation in the app
+        self.waits = waits

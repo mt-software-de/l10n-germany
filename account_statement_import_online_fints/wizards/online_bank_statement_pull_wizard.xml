@@ -18,6 +18,12 @@
                 <field name="decoupled" invisible="1" />
                 <field name="fints_ask_pin" invisible="1" />
                 <field name="fints_ask_login" invisible="1" />
+                <field name="poll_wait" invisible="1" />
+                <widget
+                    name="fints_confirmation_poll"
+                    button="action_fints_confirm"
+                    invisible="not tan_data or not poll_wait"
+                />
                 <group invisible="not (fints_ask_pin or fints_ask_login) or tan_data">
                     <field
                         name="fints_login"
@@ -37,7 +43,7 @@
                     <div
                         class="alert alert-warning"
                         role="alert"
-                        invisible="not pending"
+                        invisible="not pending or poll_wait"
                     >
                         The confirmation is still pending, confirm the access in your banking app first.
                     </div>
@@ -48,6 +54,9 @@
                         nolabel="1"
                         invisible="not challenge_image"
                     />
+                    <p class="text-muted" invisible="not poll_wait">
+                        Odoo checks for the confirmation in the app automatically.
+                    </p>
                     <group>
                         <field name="challenge_hhduc" invisible="not challenge_hhduc" />
                         <field name="tan" invisible="decoupled" password="True" />

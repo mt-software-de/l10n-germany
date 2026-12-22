@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from base64 import b64decode, b64encode
+from datetime import timedelta
 from hashlib import sha256
 
 from fints.client import NeedRetryResponse
@@ -9,6 +10,10 @@ from fints.client import NeedRetryResponse
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.misc import consteq, hmac
+
+# Seconds the browser checks for a confirmation in the banking app, by
+# clicking the confirmation button of the dialog for the user
+FINTS_POLL_DURATION = 300
 
 
 class OnlineBankStatementFintsTanMixin(models.AbstractModel):
@@ -33,6 +38,11 @@ class OnlineBankStatementFintsTanMixin(models.AbstractModel):
         readonly=True,
         help="The confirmation in the banking app is still pending.",
     )
+    # The browser checks for the confirmation in the banking app after
+    # poll_wait seconds, until poll_until: the bank cancels a confirmation
+    # nobody asks for (Atruvia: after less than 2 minutes)
+    poll_wait = fields.Integer(readonly=True)
+    poll_until = fields.Datetime(readonly=True)
     # The PIN of a provider without a stored PIN, entered for this dialog.
     # Never stored: the buttons pass it in their context, from which it is
     # shown again when the dialog is reopened, e.g. to enter a TAN. The inverse
@@ -126,8 +136,34 @@ class OnlineBankStatementFintsTanMixin(models.AbstractModel):
         return consteq(self.signature or "", self._get_signature(provider, values))
 
     @api.model
-    def _fints_tan_request_values(self, provider, response, dialog_data):
-        """Return the values of the paused dialog and of the TAN request"""
+    def _fints_poll_values(self, response, waits, poll_until=None):
+        """Return when the browser checks for the confirmation of a decoupled
+        TAN request: after the waiting time of the bank before the first
+        check or, if it checked before, before the next one, until
+        FINTS_POLL_DURATION is over.
+
+        :param waits: the seconds to wait before the first and before the
+            next checks, as announced by the bank, or None not to check
+        :param poll_until: the end of the checks of the same confirmation
+        """
+        if not (response.decoupled and waits):
+            return {"poll_wait": 0, "poll_until": False}
+        now = fields.Datetime.now()
+        wait = waits[1] if poll_until else waits[0]
+        poll_until = poll_until or now + timedelta(seconds=FINTS_POLL_DURATION)
+        if now + timedelta(seconds=wait) > poll_until:
+            wait = 0
+        return {"poll_wait": wait, "poll_until": poll_until}
+
+    @api.model
+    def _fints_tan_request_values(
+        self, provider, response, dialog_data, waits=None, poll_until=None
+    ):
+        """Return the values of the paused dialog and of the TAN request.
+
+        :param waits: see _fints_poll_values()
+        :param poll_until: see _fints_poll_values()
+        """
         values = {
             "dialog_data": b64encode(provider._fints_encrypt(dialog_data).encode()),
             "tan_data": b64encode(response.get_data()),
@@ -140,6 +176,7 @@ class OnlineBankStatementFintsTanMixin(models.AbstractModel):
             "challenge_hhduc": response.challenge_hhduc,
             "tan": False,
             "pending": False,
+            **self._fints_poll_values(response, waits, poll_until),
         }
         values["signature"] = self._get_signature(provider, values)
         return values
